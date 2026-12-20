@@ -23,6 +23,31 @@
 
 ---
 
+---
+
+## Build progress
+
+### 2026-12-20 — Phase 0 + Phase 1 (schema) landed
+
+| Item | Status | Evidence |
+|---|---|---|
+| Git repo, `.gitignore`, baseline commit | done | `main` branch, baseline commit before backend work |
+| Package manager standardised on **npm** (pnpm lock removed) | done | `package.json` → `"packageManager": "npm@11.21.3"` |
+| Strict build (`typescript.ignoreBuildErrors` removed) | done | `next.config.mjs`; `npm run build` green with strict `tsc` |
+| Scripts: `typecheck`, `lint`, `test`, `db:generate`, `db:migrate`, `db:seed` | done | `package.json`, `eslint.config.mjs`, `vitest.config.mts`, `drizzle.config.ts` |
+| Env contract | done | `.env.example`, `lib/env.ts` (zod, lazy server validation) |
+| ADRs for all locked decisions | done | `docs/adr/0001` … `0008` |
+| CI (typecheck → lint → test → build) | done | `.gitlab-ci.yml` |
+| Database schema: 31 tables, indexes, constraints, triggers, 31 RLS-enabled tables, grants | done | `supabase/migrations/0001_init.sql` |
+| Drizzle mirror + DB client | done | `lib/db/schema.ts`, `lib/db/client.ts` |
+| Seed: 13 categories, 48 scenes, links, 6 flags, launch flash campaign + demo rows builder | done | `lib/db/seed.ts`, `scripts/seed.ts` |
+| Migration/RLS/trigger/constraint tests on real Postgres (PGLite) | done | `tests/db/migrations.test.ts` — 8 tests |
+| Pricing + catalog unit tests | done | `tests/pricing.test.ts`, `tests/scenes.test.ts` — 14 tests |
+| Supabase projects created / migration pushed | **pending** | needs Supabase credentials → `supabase link && supabase db push` |
+| GitLab: protect `main`, MR + preview deploy, Sentry skeleton | **pending** | repo settings / Phase 14 |
+| UI/UX audit token pass (palette, contrast, nav, signed-out gates) | **pending — Phase 0b** | `UI-UX-AUDIT.md`, `PALETTES.md` |
+
+**Locked decisions (2026-12-20):** adult content → self-hosted **Wan 2.2 Remix v3 on RunPod Serverless** (primary) + adult-friendly API fallback · payments → **Telegram Stars + crypto only**, **NOWPayments derived-address (non-custodial)** with **USDT-TRC20, USDC (ERC-20), ETH** · free tier → **browse + one free 8 s trial render**, then packs/plans.
 ## 0. Where The Project Stands Today
 
 ### 0.1 What is mocked right now → what must become real
@@ -132,7 +157,7 @@
 | D3 | Object storage | Cloudflare R2 · Supabase Storage · AWS S3 | **Cloudflare R2** (zero egress, already in `README.md`) | Video outputs are large and read repeatedly; egress costs matter |
 | D4 | Job queue | **pg-boss** (Postgres) · Upstash QStash · Inngest · BullMQ + Redis | **pg-boss** to start (one less service, transactional enqueue with the render row); Inngest/QStash if serverless function time limits bite | Atomic `INSERT render + hold + enqueue`; cron for expiry/reconcile/reaper |
 | D5 | GPU execution | **RunPod Serverless ComfyUI (self-hosted open weights)** · adult-friendly API (SpicyAPI / uncensored endpoints) · managed SFW APIs (Kling, Seedance, Veo) | **Self-hosted Wan 2.2 on RunPod Serverless (primary)** + adult-friendly API fallback behind one adapter interface | Hosted SFW APIs block/moderate adult content; open weights have no filter, lowest per-render cost, full control |
-| D6 | Payments | **Telegram Stars** (inside Telegram) · **crypto** (NOWPayments / Cryptomus / BTCPay) · cards (Stripe / CCBill / SegPay) | **Telegram Stars + crypto only — NO cards/Stripe.** NOWPayments primary, BTCPay/Cryptomus backup, provider-agnostic `orders` table | Adult digital goods get rejected by card networks; Stars is mandatory for digital goods sold inside Telegram; crypto fees ~0.5–1 % with no adult restriction (see §6) |
+| D6 | Payments | **Telegram Stars** (inside Telegram) · **crypto** (NOWPayments / Cryptomus / BTCPay) · cards (Stripe / CCBill / SegPay) | **LOCKED 2026-12-20: Telegram Stars + crypto only — NO cards/Stripe.** NOWPayments in **derived-address (non-custodial) mode**; launch coins **USDT-TRC20, USDC (ERC-20), ETH**; Cryptomus/BTCPay as backup | Adult digital goods get rejected by card networks; Stars is mandatory for digital goods sold inside Telegram; crypto fees ~0.5–1 % with no adult restriction; derived addresses pay straight to our wallets (see ADR 0006) |
 | D7 | Transactional email | **Resend** · Postmark · SES | **Resend** + React Email templates | Simple DX, good deliverability, works with Supabase SMTP |
 | D8 | Product analytics | **PostHog** · Plausible · GA4 · self-hosted events table | **PostHog** (EU or US) + keep server `analytics_events` | Funnels/retention without building a BI tool; same 16 events as `lib/analytics.ts` |
 | D9 | Face identity model | ReActor/InsightFace face-swap · PuLID · InstantID · Phantom (Wan) · Wan 2.2 Animate-2 (reference-video motion) · per-scene LoRA | **Wan 2.2 Remix v3 I2V + ReActor/InsightFace refinement (+ PuLID/Phantom if it wins the bake-off)**, locked per scene in `scene_versions` | Quality varies hugely per scene style; scene-level versioning makes results reproducible |
@@ -158,17 +183,17 @@
 
 **Goal:** a repo that can safely grow a backend: strict types, tests, CI, env contract and the UI audit fixes folded in.
 
-- [ ] Create a clean Git repository from `peach-r6-ag/` (not `peach-studio/`), `.gitignore` already covers `.next`, `node_modules`, `.shots` (verify; add `.env*.local`, `*.tsbuildinfo`)
-- [ ] Pick one package manager: `package.json` declares `pnpm@12.3.4` but `package-lock.json` + `node_modules` came from `npm` — standardise (recommend **pnpm**, delete `package-lock.json`) and commit the lockfile
-- [ ] `next.config.mjs`: remove `typescript.ignoreBuildErrors: true`; fix every type error it was hiding
-- [ ] Add scripts: `typecheck` (`tsc --noEmit`), `lint` (ESLint `next/core-web-vitals` + `@typescript-eslint`), `test` (Vitest), `test:e2e` (Playwright), `db:generate`, `db:migrate`, `db:seed`
-- [ ] Add `.env.example` (see Appendix A) and validate env at boot with `zod` (`lib/env.ts`) so a missing key fails at deploy, not at runtime
-- [ ] Add `docs/adr/0001-...` for each decision in §2 (one file per decision)
-- [ ] CI pipeline (GitLab `.gitlab-ci.yml` — repo is `confirmx-group/peach-studio`): install → typecheck → lint → unit test → build → e2e (on MR/preview)
+- [x] Create a clean Git repository from `peach-r6-ag/` (not `peach-studio/`), `.gitignore` already covers `.next`, `node_modules`, `.shots` (verify; add `.env*.local`, `*.tsbuildinfo`)
+- [x] Pick one package manager: `package.json` declares `pnpm@12.3.4` but `package-lock.json` + `node_modules` came from `npm` — standardise (recommend **pnpm**, delete `package-lock.json`) and commit the lockfile
+- [x] `next.config.mjs`: remove `typescript.ignoreBuildErrors: true`; fix every type error it was hiding
+- [x] Add scripts: `typecheck` (`tsc --noEmit`), `lint` (ESLint `next/core-web-vitals` + `@typescript-eslint`), `test` (Vitest), `test:e2e` (Playwright), `db:generate`, `db:migrate`, `db:seed`
+- [x] Add `.env.example` (see Appendix A) and validate env at boot with `zod` (`lib/env.ts`) so a missing key fails at deploy, not at runtime
+- [x] Add `docs/adr/0001-...` for each decision in §2 (one file per decision)
+- [x] CI pipeline (GitLab `.gitlab-ci.yml` — repo is `confirmx-group/peach-studio`): install → typecheck → lint → unit test → build → e2e (on MR/preview)
 - [ ] Branches: `main` protected, MR required, preview deploy per MR
 - [ ] Error monitoring skeleton: `@sentry/nextjs` initialised for web (worker added in Phase 14)
 - [ ] Resolve the UI/UX audit before backend wiring (or in a parallel branch): `UI-UX-AUDIT.md` Top 5 — token pass from `PALETTES.md`, signed-in/out gating, duplicate mobile nav, `/admin` removed from customer footer, `render-4819` refund copy, `blocked` status view on `/jobs/[id]`, slider tick math
-- [ ] Update `README.md`: setup, env, scripts, architecture link, remove "Frontend-only / demo" framing
+- [x] Update `README.md`: setup, env, scripts, architecture link, remove "Frontend-only / demo" framing
 - [ ] Optional but recommended: `knip` or `ts-prune` to remove dead exports before adding more code
 
 **DoD:** fresh clone → `pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build` passes; CI green; no `ignoreBuildErrors`; no `any` introduced.
@@ -183,81 +208,81 @@
 
 - [ ] Create Supabase projects: `peach-staging`, `peach-prod` (and `supabase start` locally via CLI/Docker)
 - [ ] Install `@supabase/supabase-js`, `@supabase/ssr`, `drizzle-orm`, `drizzle-kit`, `postgres`
-- [ ] Migrations live in `supabase/migrations/` (SQL) — never edit a pushed migration
+- [x] Migrations live in `supabase/migrations/` (SQL) — never edit a pushed migration
 - [ ] `supabase gen types typescript` wired into `db:generate`; DB types imported from `lib/db/types.ts`
-- [ ] Conventions: `snake_case` tables/columns, `uuid` PKs (`gen_random_uuid()`), `timestamptz` everywhere (`created_at default now()`), `text` + `CHECK` constraints instead of Postgres enums for evolving statuses, `updated_at` trigger
-- [ ] Every user-owned table has `user_id uuid references auth.users(id) on delete cascade` and an RLS policy `user_id = auth.uid()`; service-role key only on the server
+- [x] Conventions: `snake_case` tables/columns, `uuid` PKs (`gen_random_uuid()`), `timestamptz` everywhere (`created_at default now()`), `text` + `CHECK` constraints instead of Postgres enums for evolving statuses, `updated_at` trigger
+- [x] Every user-owned table has `user_id uuid references auth.users(id) on delete cascade` and an RLS policy `user_id = auth.uid()`; service-role key only on the server
 
 ### 1.2 Core tables
 
 **Identity & billing**
 
-- [ ] `profiles` — `id (=auth.users.id)`, `display_name`, `email`, `locale` (en/es/de/fr), `role` (`user|operator|admin`), `plan` (`starter|studio|pro`), `plan_status`, `free_trial_used boolean default false`, `age_confirmed_at timestamptz`, `terms_version`, `privacy_version`, `telegram_user_id`, `telegram_username`, `telegram_link_token`, `notification_prefs jsonb` (marketing / product / email), `created_at`, `updated_at`, `deleted_at`
-- [ ] `subscriptions` — `id`, `user_id`, `provider` (`telegram_stars|crypto|manual`), `provider_customer_id`, `provider_subscription_id unique`, `plan`, `billing_interval` (`monthly|annual`), `status` (`pending|active|past_due|expired|canceled`), `current_period_start`, `current_period_end`, `cancel_at_period_end`, `created_at`, `updated_at`
-- [ ] `orders` — `id`, `user_id`, `provider` (`telegram_stars|nowpayments|cryptomus|btcpay|manual`), `provider_invoice_id`, `provider_payment_id`, `kind` (`plan|pack`), `sku` (`starter|studio|pro|pack_500|pack_1200|pack_3000`), `pay_currency`, `pay_amount`, `amount_usd_cents`, `status` (`pending|confirming|paid|partial|expired|refunded|failed`), `raw_payload jsonb`, `paid_at`, `created_at`
-- [ ] Trigger `on auth.users insert → create profile` (display name/email copied), plus backfill script
+- [x] `profiles` — `id (=auth.users.id)`, `display_name`, `email`, `locale` (en/es/de/fr), `role` (`user|operator|admin`), `plan` (`starter|studio|pro`), `plan_status`, `free_trial_used boolean default false`, `age_confirmed_at timestamptz`, `terms_version`, `privacy_version`, `telegram_user_id`, `telegram_username`, `telegram_link_token`, `notification_prefs jsonb` (marketing / product / email), `created_at`, `updated_at`, `deleted_at`
+- [x] `subscriptions` — `id`, `user_id`, `provider` (`telegram_stars|crypto|manual`), `provider_customer_id`, `provider_subscription_id unique`, `plan`, `billing_interval` (`monthly|annual`), `status` (`pending|active|past_due|expired|canceled`), `current_period_start`, `current_period_end`, `cancel_at_period_end`, `created_at`, `updated_at`
+- [x] `orders` — `id`, `user_id`, `provider` (`telegram_stars|nowpayments|cryptomus|btcpay|manual`), `provider_invoice_id`, `provider_payment_id`, `kind` (`plan|pack`), `sku` (`starter|studio|pro|pack_500|pack_1200|pack_3000`), `pay_currency`, `pay_amount`, `amount_usd_cents`, `status` (`pending|confirming|paid|partial|expired|refunded|failed`), `raw_payload jsonb`, `paid_at`, `created_at`
+- [x] Trigger `on auth.users insert → create profile` (display name/email copied), plus backfill script
 
 **Peaches ledger (append-only)**
 
-- [ ] `peach_ledger` — `id`, `user_id`, `type` (`plan_allowance|pack_purchase|flash_bonus|referral_bonus|admin_grant|render_spend|clean_unlock_spend|render_refund|admin_refund|expiry|chargeback|adjustment`), `amount bigint` (signed, integer Peaches), `balance_after bigint`, `label text`, `reference_type` (`render|order|referral|flash|admin|subscription`), `reference_id`, `expires_at timestamptz`, `idempotency_key text unique`, `created_at`; **no UPDATE/DELETE grants** for app role
-- [ ] `peach_lots` — `id`, `user_id`, `ledger_entry_id`, `source_type`, `amount_granted`, `amount_remaining`, `expires_at` (null = never), `created_at` — FIFO consumption order by `(expires_at nulls last, created_at)`
-- [ ] `peach_holds` — `id`, `user_id`, `render_id`, `amount`, `status` (`held|captured|released`), `ledger_capture_id`, `ledger_release_id`, `created_at`, `resolved_at`; `unique(render_id)` for one active hold per render
-- [ ] `peach_balances` (materialised view or trigger-maintained cache) — `user_id`, `balance`, `updated_at`; recount job proves equality with `sum(peach_ledger.amount)`
-- [ ] `flash_campaigns` — `id`, `name`, `amount`, `starts_at`, `ends_at`, `expires_in_days` (7), `per_user_limit` (1), `active`
-- [ ] `flash_claims` — `id`, `campaign_id`, `user_id`, `ledger_entry_id`, `claimed_at`, `unique(campaign_id, user_id)`
+- [x] `peach_ledger` — `id`, `user_id`, `type` (`plan_allowance|pack_purchase|flash_bonus|referral_bonus|admin_grant|render_spend|clean_unlock_spend|render_refund|admin_refund|expiry|chargeback|adjustment`), `amount bigint` (signed, integer Peaches), `balance_after bigint`, `label text`, `reference_type` (`render|order|referral|flash|admin|subscription`), `reference_id`, `expires_at timestamptz`, `idempotency_key text unique`, `created_at`; **no UPDATE/DELETE grants** for app role
+- [x] `peach_lots` — `id`, `user_id`, `ledger_entry_id`, `source_type`, `amount_granted`, `amount_remaining`, `expires_at` (null = never), `created_at` — FIFO consumption order by `(expires_at nulls last, created_at)`
+- [x] `peach_holds` — `id`, `user_id`, `render_id`, `amount`, `status` (`held|captured|released`), `ledger_capture_id`, `ledger_release_id`, `created_at`, `resolved_at`; `unique(render_id)` for one active hold per render
+- [x] `peach_balances` (materialised view or trigger-maintained cache) — `user_id`, `balance`, `updated_at`; recount job proves equality with `sum(peach_ledger.amount)`
+- [x] `flash_campaigns` — `id`, `name`, `amount`, `starts_at`, `ends_at`, `expires_in_days` (7), `per_user_limit` (1), `active`
+- [x] `flash_claims` — `id`, `campaign_id`, `user_id`, `ledger_entry_id`, `claimed_at`, `unique(campaign_id, user_id)`
 
 **Scenes**
 
-- [ ] `scenes` — `id`, `slug unique`, `title`, `tagline`, `description`, `duration_seconds` (`8|15`), `cast` (`solo|duo|trio`), `reference_count` (`1|2`), `required_plan` (`starter|studio`), `is_new`, `is_try_free`, `popularity`, `tint jsonb`, `status` (`draft|published|archived`), `published_at`, `created_at`, `updated_at`
-- [ ] `scene_categories` (`scene_id`, `category`) + `categories` lookup (POV, Solo, Duo, Trio, You in it, Close-up, Standing, Slow, Intense, Goth, E-girl, Holiday, Night; special filters All / Try free / New stay client-side or computed)
-- [ ] `scene_assets` — `id`, `scene_id`, `kind` (`preview_mp4|poster|preview_webm|source_clip`), `r2_key`, `width`, `height`, `duration_ms`, `bytes`, `created_at`
-- [ ] `scene_versions` — `id`, `scene_id`, `version int`, `status` (`draft|active|retired`), `capability` (`scene_video`), `provider` (`runpod|spicyapi|fal|replicate|...`), `workflow_key` (ComfyUI workflow id), `workflow_json jsonb`, `prompt_template text`, `negative_prompt text`, `model_config jsonb` (model, steps, cfg, seed, resolution), `notes`, `created_at`; `unique(scene_id, version)`
-- [ ] `scene_prices` (optional override) — `scene_id`, `duration_seconds`, `peaches_cost_720p`, `peaches_cost_1080p`, `clean_unlock_cost`; default from pricing rules if absent
+- [x] `scenes` — `id`, `slug unique`, `title`, `tagline`, `description`, `duration_seconds` (`8|15`), `cast` (`solo|duo|trio`), `reference_count` (`1|2`), `required_plan` (`starter|studio`), `is_new`, `is_try_free`, `popularity`, `tint jsonb`, `status` (`draft|published|archived`), `published_at`, `created_at`, `updated_at`
+- [x] `scene_categories` (`scene_id`, `category`) + `categories` lookup (POV, Solo, Duo, Trio, You in it, Close-up, Standing, Slow, Intense, Goth, E-girl, Holiday, Night; special filters All / Try free / New stay client-side or computed)
+- [x] `scene_assets` — `id`, `scene_id`, `kind` (`preview_mp4|poster|preview_webm|source_clip`), `r2_key`, `width`, `height`, `duration_ms`, `bytes`, `created_at`
+- [x] `scene_versions` — `id`, `scene_id`, `version int`, `status` (`draft|active|retired`), `capability` (`scene_video`), `provider` (`runpod|spicyapi|fal|replicate|...`), `workflow_key` (ComfyUI workflow id), `workflow_json jsonb`, `prompt_template text`, `negative_prompt text`, `model_config jsonb` (model, steps, cfg, seed, resolution), `notes`, `created_at`; `unique(scene_id, version)`
+- [x] `scene_prices` (optional override) — `scene_id`, `duration_seconds`, `peaches_cost_720p`, `peaches_cost_1080p`, `clean_unlock_cost`; default from pricing rules if absent
 
 **Photos & uploads**
 
-- [ ] `photos` — `id`, `user_id`, `label`, `original_key`, `processed_key`, `thumb_key`, `mime`, `width`, `height`, `bytes`, `face_count int`, `face_box jsonb`, `face_score numeric`, `quality_score numeric`, `status` (`uploading|processing|ready|rejected|deleted`), `reject_reason`, `consent_confirmed_at`, `used_in int default 0`, `created_at`, `deleted_at`
-- [ ] `render_inputs` — `render_id`, `photo_id` (nullable for freeform-without-photo), `role` (`reference_1|reference_2`), `face_bbox jsonb`
-- [ ] `upload_sessions` — `id`, `user_id`, `purpose` (`photo|ref_video`), `r2_key`, `content_type`, `max_bytes`, `expires_at`, `completed_at` (for presigned URL bookkeeping + orphan cleanup)
+- [x] `photos` — `id`, `user_id`, `label`, `original_key`, `processed_key`, `thumb_key`, `mime`, `width`, `height`, `bytes`, `face_count int`, `face_box jsonb`, `face_score numeric`, `quality_score numeric`, `status` (`uploading|processing|ready|rejected|deleted`), `reject_reason`, `consent_confirmed_at`, `used_in int default 0`, `created_at`, `deleted_at`
+- [x] `render_inputs` — `render_id`, `photo_id` (nullable for freeform-without-photo), `role` (`reference_1|reference_2`), `face_bbox jsonb`
+- [x] `upload_sessions` — `id`, `user_id`, `purpose` (`photo|ref_video`), `r2_key`, `content_type`, `max_bytes`, `expires_at`, `completed_at` (for presigned URL bookkeeping + orphan cleanup)
 
 **Renders (jobs)**
 
-- [ ] `renders` — `id` (short human id e.g. `render-4821`-style sequence OR uuid + `short_id`), `user_id`, `kind` (`video|photo`), `source` (`scene|freeform|photo`), `scene_id`, `scene_version_id`, `quality` (`480p|720p|1080p`), `status` (`queued|preprocessing|rendering|postprocessing|moderating|ready|failed|blocked|canceled`), `stage text`, `progress smallint`, `prompt`, `enhanced_prompt`, `negative_prompt`, `duration_seconds`, `reference_video_key`, `has_photo`, `peaches_cost`, `clean_unlock_cost`, `unlocked boolean default false`, `unlocked_at`, `peaches_refunded boolean default false`, `refund_ledger_id`, `email_me_when_ready boolean default true`, `output_key_clean`, `output_key_preview`, `poster_key`, `provider`, `provider_job_id`, `provider_cost_usd numeric`, `attempt_count int default 0`, `error_code`, `error_message`, `moderation jsonb`, `priority int`, `queued_at`, `started_at`, `completed_at`, `created_at`, `updated_at`
-- [ ] `render_events` — `id`, `render_id`, `stage`, `status`, `progress`, `message`, `data jsonb`, `created_at` (append-only; powers timeline, debugging and admin)
-- [ ] `render_outputs` — `id`, `render_id`, `kind` (`preview_720|clean_1080|clean_720|photo|poster|thumb`), `r2_key`, `width`, `height`, `bytes`, `duration_ms`, `watermarked bool`, `codec`, `created_at`
-- [ ] `moderation_reviews` — `id`, `render_id`, `reason`, `scores jsonb`, `decision` (`pending|approved|rejected`), `reviewer_id`, `notes`, `created_at`, `decided_at`
+- [x] `renders` — `id` (short human id e.g. `render-4821`-style sequence OR uuid + `short_id`), `user_id`, `kind` (`video|photo`), `source` (`scene|freeform|photo`), `scene_id`, `scene_version_id`, `quality` (`480p|720p|1080p`), `status` (`queued|preprocessing|rendering|postprocessing|moderating|ready|failed|blocked|canceled`), `stage text`, `progress smallint`, `prompt`, `enhanced_prompt`, `negative_prompt`, `duration_seconds`, `reference_video_key`, `has_photo`, `peaches_cost`, `clean_unlock_cost`, `unlocked boolean default false`, `unlocked_at`, `peaches_refunded boolean default false`, `refund_ledger_id`, `email_me_when_ready boolean default true`, `output_key_clean`, `output_key_preview`, `poster_key`, `provider`, `provider_job_id`, `provider_cost_usd numeric`, `attempt_count int default 0`, `error_code`, `error_message`, `moderation jsonb`, `priority int`, `queued_at`, `started_at`, `completed_at`, `created_at`, `updated_at`
+- [x] `render_events` — `id`, `render_id`, `stage`, `status`, `progress`, `message`, `data jsonb`, `created_at` (append-only; powers timeline, debugging and admin)
+- [x] `render_outputs` — `id`, `render_id`, `kind` (`preview_720|clean_1080|clean_720|photo|poster|thumb`), `r2_key`, `width`, `height`, `bytes`, `duration_ms`, `watermarked bool`, `codec`, `created_at`
+- [x] `moderation_reviews` — `id`, `render_id`, `reason`, `scores jsonb`, `decision` (`pending|approved|rejected`), `reviewer_id`, `notes`, `created_at`, `decided_at`
 
 **Engagement**
 
-- [ ] `notifications` — `id`, `user_id`, `type` (`render_ready|refund|peaches_added|plan|referral|system`), `title`, `body`, `href`, `read_at`, `created_at`
-- [ ] `referrals` — `id`, `code unique`, `inviter_id`, `invitee_id`, `status` (`invited|joined|first_render_done|rewarded`), `inviter_ledger_id`, `invitee_ledger_id`, `created_at`, `rewarded_at`; `unique(invitee_id)`
-- [ ] `support_tickets` — `id`, `reference` (`PS-#####`), `user_id`, `email`, `subject`, `render_id`, `body`, `status` (`open|pending|resolved`), `created_at`
-- [ ] `reports` — `id`, `reference`, `user_id`, `email`, `reason`, `body`, `render_id`, `status` (`open|reviewing|resolved`), `created_at`
-- [ ] `analytics_events` — `id bigserial`, `user_id`, `anon_id`, `event`, `props jsonb`, `path`, `created_at`; index on `(event, created_at)`
-- [ ] `feature_flags` — `key`, `enabled`, `value jsonb`, `updated_at` (migrate `lib/flags.ts`)
-- [ ] `admin_audit_log` — `id`, `actor_id`, `action`, `target_type`, `target_id`, `meta jsonb`, `created_at`
+- [x] `notifications` — `id`, `user_id`, `type` (`render_ready|refund|peaches_added|plan|referral|system`), `title`, `body`, `href`, `read_at`, `created_at`
+- [x] `referrals` — `id`, `code unique`, `inviter_id`, `invitee_id`, `status` (`invited|joined|first_render_done|rewarded`), `inviter_ledger_id`, `invitee_ledger_id`, `created_at`, `rewarded_at`; `unique(invitee_id)`
+- [x] `support_tickets` — `id`, `reference` (`PS-#####`), `user_id`, `email`, `subject`, `render_id`, `body`, `status` (`open|pending|resolved`), `created_at`
+- [x] `reports` — `id`, `reference`, `user_id`, `email`, `reason`, `body`, `render_id`, `status` (`open|reviewing|resolved`), `created_at`
+- [x] `analytics_events` — `id bigserial`, `user_id`, `anon_id`, `event`, `props jsonb`, `path`, `created_at`; index on `(event, created_at)`
+- [x] `feature_flags` — `key`, `enabled`, `value jsonb`, `updated_at` (migrate `lib/flags.ts`)
+- [x] `admin_audit_log` — `id`, `actor_id`, `action`, `target_type`, `target_id`, `meta jsonb`, `created_at`
 
 ### 1.3 Indexes & constraints
 
-- [ ] `renders (user_id, created_at desc)`, `renders (status) where status in ('queued','rendering',...)`, `renders (provider_job_id)`
-- [ ] `peach_ledger (user_id, created_at desc)`, `peach_lots (user_id, expires_at) where amount_remaining > 0`
-- [ ] `photos (user_id, created_at desc) where deleted_at is null`
-- [ ] `notifications (user_id, created_at desc)`, partial index for unread
-- [ ] `CHECK (amount <> 0)` on ledger; `CHECK (progress between 0 and 100)` on renders; `CHECK (peaches_cost >= 0)`
-- [ ] `updated_at` triggers on mutable tables
+- [x] `renders (user_id, created_at desc)`, `renders (status) where status in ('queued','rendering',...)`, `renders (provider_job_id)`
+- [x] `peach_ledger (user_id, created_at desc)`, `peach_lots (user_id, expires_at) where amount_remaining > 0`
+- [x] `photos (user_id, created_at desc) where deleted_at is null`
+- [x] `notifications (user_id, created_at desc)`, partial index for unread
+- [x] `CHECK (amount <> 0)` on ledger; `CHECK (progress between 0 and 100)` on renders; `CHECK (peaches_cost >= 0)`
+- [x] `updated_at` triggers on mutable tables
 
 ### 1.4 RLS matrix
 
-- [ ] `profiles`: select/update own row (only safe columns — enforce via column grant or RPC); `role` not client-writable
-- [ ] `renders`, `render_events`, `render_outputs`, `photos`, `notifications`, `peach_ledger`, `peach_lots`, `orders`, `subscriptions`, `referrals`, `support_tickets`, `reports`: select own rows only
-- [ ] All writes in Phase 1–2 go through server (service role / security-definer RPCs); client gets select-only policies
-- [ ] `scenes`, `scene_categories`, `scene_assets` (published): public select
-- [ ] Admin/operator access via server APIs that check `profiles.role` (not via broad RLS)
+- [x] `profiles`: select/update own row (only safe columns — enforce via column grant or RPC); `role` not client-writable
+- [x] `renders`, `render_events`, `render_outputs`, `photos`, `notifications`, `peach_ledger`, `peach_lots`, `orders`, `subscriptions`, `referrals`, `support_tickets`, `reports`: select own rows only
+- [x] All writes in Phase 1–2 go through server (service role / security-definer RPCs); client gets select-only policies
+- [x] `scenes`, `scene_categories`, `scene_assets` (published): public select
+- [x] Admin/operator access via server APIs that check `profiles.role` (not via broad RLS)
 
 ### 1.5 Seed & fixtures
 
-- [ ] `supabase/seed.sql` / `db:seed` script: 48 scenes from `lib/data.ts` (same ids/slugs), Alex profile, 1,260 Peaches ledger, 5 renders (ready/processing/failed/blocked), 3 saved photos, 3 notifications, 3 referrals, flash campaign
-- [ ] Mark seed data with a `seeded` flag or separate staging-only script so prod never gets demo rows
+- [x] `supabase/seed.sql` / `db:seed` script: 48 scenes from `lib/data.ts` (same ids/slugs), Alex profile, 1,260 Peaches ledger, 5 renders (ready/processing/failed/blocked), 3 saved photos, 3 notifications, 3 referrals, flash campaign
+- [x] Mark seed data with a `seeded` flag or separate staging-only script so prod never gets demo rows
 - [ ] Deterministic fixture user for Playwright (`alex@example.com`) created via Supabase admin API
 
 **DoD:** `supabase db reset` + `db:seed` yields the same demo state the prototype shows; RLS tests prove user A cannot read user B's render/photo/ledger; index and constraint list present; ER diagram (`docs/db-schema.md` or dbdiagram export) committed.
@@ -1085,11 +1110,13 @@ NEXT_PUBLIC_SENTRY_DSN=
 
 ## Appendix F — Open Decisions For The Owner
 
-- [ ] Confirm stack: Supabase + Drizzle + R2 + pg-boss + RunPod Serverless (Wan 2.2 primary) + Telegram Stars + NOWPayments + Resend + PostHog — no Stripe/cards?
-- [ ] Adult content confirmed → primary = self-hosted Wan 2.2 Remix v3 on RunPod; confirm fallback (adult-friendly API such as SpicyAPI vs LTX-2.5 self-hosted) and GPU budget per render
+- [x] Confirm stack: Supabase + Drizzle + R2 + pg-boss + RunPod Serverless (Wan 2.2 primary) + Telegram Stars + NOWPayments + Resend + PostHog — no Stripe/cards?
+- [x] **Adult content confirmed (2026-12-20)** → primary = self-hosted Wan 2.2 Remix v3 on RunPod; fallback still open (adult-friendly API such as SpicyAPI vs LTX-2.5 self-hosted) + GPU budget per render
 - [ ] Target GPU spend ceiling per render: Wan 2.2 14B on 24 GB Serverless (≈ $1.34/hr) ≈ $0.03–0.25 for an 8 s clip depending on steps/resolution — set ceiling (e.g. ≤ $0.25 for 8 s, ≤ $0.60 for 15 s)
 - [ ] Output format: portrait 9:16 only, or per-scene orientation? Audio: scene audio vs generated/ambient?
-- [ ] Payments confirmed = Telegram Stars + crypto (no cards). Decide: Stars prices (buyer ≈ $0.02/★ vs payout ≈ $0.013/★ via Fragment, ~21-day hold), crypto coins (USDT-TRC20 / USDC / BTC / ETH / TON), NOWPayments vs Cryptomus vs BTCPay, auto-renew via Stars subscription vs manual crypto renewal
+- [ ] Bake-off fixtures: pick 5 fixture photos + 6 representative scenes (suggested: Soft focus, Last light, Velvet evening, Night bloom, Two of a kind, Electric heart)
+- [x] **Payments confirmed (2026-12-20):** Telegram Stars + crypto, no cards. **Gateway: NOWPayments derived-address (non-custodial) mode. Coins: USDT-TRC20 / USDC (ERC-20) / ETH only.** Free tier: browse + one free 8 s trial render, then packs/plans.
+- [ ] Still open: exact Stars prices (buyer ≈ $0.02/★ vs payout ≈ $0.013/★ via Fragment, ~21-day hold), auto-renew via Stars subscription vs manual crypto renewal, fallback gateway (Cryptomus vs BTCPay)
 - [ ] Age verification depth: self-declaration checkbox vs regional ID/age-estimation vendors
 - [ ] Allowance rollover policy (recommend: no rollover, expires at period end), annual plan discount (recommend: ~2 months free), Peaches expiry on purchased packs (recommend: never expire)
 - [ ] Free trial: keep one free 8 s preview on one try-free scene? Any card required? (currently no)

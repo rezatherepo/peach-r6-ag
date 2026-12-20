@@ -1,0 +1,44 @@
+# Peach Studio CI — typecheck, lint, unit + DB tests, production build.
+# The GitLab project is a mirror of this repository; staging/prod deploys are added in Phase 16.
+
+stages:
+  - check
+  - build
+
+default:
+  image: node:24-bookworm-slim
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+  before_script:
+    - npm ci --no-audit --no-fund --cache .npm --prefer-offline
+
+variables:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+typecheck:
+  stage: check
+  script:
+    - npm run typecheck
+
+lint:
+  stage: check
+  script:
+    - npm run lint
+
+test:
+  stage: check
+  script:
+    - npm test
+
+build:
+  stage: build
+  script:
+    - npm run build
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - .next/

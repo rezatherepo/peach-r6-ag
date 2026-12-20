@@ -4,6 +4,7 @@ import { Navbar, Footer } from '@/components/peach-ui'
 import { useUser } from '@/lib/user-context'
 export default function NotificationsPage() {
   const { notifications, markAllRead } = useUser()
+  // eslint-disable-next-line react-hooks/purity -- prototype localStorage layer is replaced by the notifications API in Phase 11
   const now = Date.now()
   const today = notifications.filter(n => now - new Date(n.createdAt).getTime() < 86400000)
   const earlier = notifications.filter(n => !today.includes(n))
