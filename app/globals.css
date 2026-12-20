@@ -13,13 +13,25 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-gold: var(--gold);
+  --color-dark-band: var(--dark-band);
+  --color-dark-band-foreground: var(--dark-band-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -32,27 +44,75 @@
   --radius-2xl: calc(var(--radius) * 1.8);
 }
 
+/* Default Light: Velvet Rouge */
 :root {
   color-scheme: light;
-  --background: #fafaf8;
-  --foreground: #171614;
-  --card: #ffffff;
-  --card-foreground: #171614;
-  --popover: #ffffff;
-  --popover-foreground: #171614;
-  --primary: #171614;
-  --primary-foreground: #fafaf8;
-  --secondary: #f2f0ec;
-  --secondary-foreground: #282522;
-  --muted: #f2f0ec;
-  --muted-foreground: #77736f;
-  --accent: #fff0e9;
-  --accent-foreground: #9a5238;
-  --destructive: #b94b43;
-  --border: #e9e6e1;
-  --input: #e9e6e1;
-  --ring: #ff8a65;
+  --background: #FBF8F6;
+  --foreground: #1A1113;
+  --card: #FFFFFF;
+  --card-foreground: #1A1113;
+  --popover: #FFFFFF;
+  --popover-foreground: #1A1113;
+  --primary: #9E2A3B;
+  --primary-foreground: #FFFDFC;
+  --primary-hover: #84202F;
+  --secondary: #F3ECEA;
+  --secondary-foreground: #2A1D20;
+  --muted: #F3ECEA;
+  --muted-foreground: #695C5F;
+  --accent: #F8E6E9;
+  --accent-foreground: #872231;
+  --gold: #A88246;
+  --dark-band: #231317;
+  --dark-band-foreground: #FFFDFC;
+  --destructive: #B42318;
+  --destructive-foreground: #FFFDFC;
+  --success: #246B49;
+  --success-soft: #E8F3ED;
+  --success-foreground: #1A4E35;
+  --warning: #9A5B13;
+  --warning-soft: #FBF1E3;
+  --info: #2C5282;
+  --info-soft: #EAF1FA;
+  --border: #E8DDDA;
+  --input: #E2D4D0;
+  --ring: #9E2A3B;
   --radius: .8rem;
+}
+
+/* Dark "After Hours" Mode: Noir Champagne */
+.dark {
+  color-scheme: dark;
+  --background: #120E11;
+  --foreground: #F5EFEA;
+  --card: #1C161A;
+  --card-foreground: #F5EFEA;
+  --popover: #1C161A;
+  --popover-foreground: #F5EFEA;
+  --primary: #E09EA8;
+  --primary-foreground: #160E12;
+  --primary-hover: #EBB3BC;
+  --secondary: #261E23;
+  --secondary-foreground: #EFE5E8;
+  --muted: #261E23;
+  --muted-foreground: #B6A8AE;
+  --accent: #331F28;
+  --accent-foreground: #F0BAC4;
+  --gold: #D8B679;
+  --dark-band: #22171D;
+  --dark-band-foreground: #F5EFEA;
+  --destructive: #F07167;
+  --destructive-foreground: #160E12;
+  --success: #68C494;
+  --success-soft: #172B21;
+  --success-foreground: #9FE0BE;
+  --warning: #E5B567;
+  --warning-soft: #2D2313;
+  --info: #7EB3E6;
+  --info-soft: #162433;
+  --border: #33282E;
+  --input: #3B2E35;
+  --ring: #E09EA8;
 }
 
 * { box-sizing: border-box; }
@@ -62,9 +122,8 @@ html { scroll-behavior: smooth; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
 body { @apply bg-background text-foreground font-sans antialiased; }
-body.peach-announcement-visible header { top: 36px; }
+body.peach-announcement-visible header { top: 44px; }
 body.peach-install-visible { padding-bottom: 7rem; }
-@media (max-width: 640px) { body.peach-announcement-visible header { top: 42px; } }
 button, a, summary, select { -webkit-tap-highlight-color: transparent; }
-::selection { background: #ff8a6540; color: #171614; }
-:focus-visible { outline-color: #ff8a65; }
+::selection { background: color-mix(in srgb, var(--primary) 24%, transparent); color: var(--foreground); }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
