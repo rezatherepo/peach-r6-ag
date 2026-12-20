@@ -45,10 +45,30 @@
 | Pricing + catalog unit tests | done | `tests/pricing.test.ts`, `tests/scenes.test.ts` — 14 tests |
 | Supabase projects created / migration pushed | **pending** | needs Supabase credentials → `supabase link && supabase db push` |
 | GitLab: protect `main`, MR + preview deploy, Sentry skeleton | **pending** | repo settings / Phase 14 |
-| UI/UX audit token pass (palette, contrast, nav, signed-out gates) | **pending — Phase 0b** | `UI-UX-AUDIT.md`, `PALETTES.md` |
+| UI/UX audit token pass (palette, contrast, nav, signed-out gates) | **done — Phase 0b (2026-12-21)** | `app/globals.css` (Velvet Rouge / Noir Champagne), `.shots/v2/audit-v2.json`: 0 contrast failures, 0 text < 12px across 15 routes × 2 viewports |
 
 **Locked decisions (2026-12-20):** adult content → self-hosted **Wan 2.2 Remix v3 on RunPod Serverless** (primary) + adult-friendly API fallback · payments → **Telegram Stars + crypto only**, **NOWPayments derived-address (non-custodial)** with **USDT-TRC20, USDC (ERC-20), ETH** · free tier → **browse + one free 8 s trial render**, then packs/plans.
-## 0. Where The Project Stands Today
+
+### 2026-12-21 — Phase 0b (UI/UX token pass) + Phase 8 prep (workflows + RunPod contract)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Velvet Rouge light `:root` + Noir Champagne `.dark` tokens | done | `app/globals.css` (exact blocks from `PALETTES.md`), `app/layout.tsx` (`themeColor: #9E2A3B`) |
+| Hardcoded hex → semantic tokens (40× `#e88969`, `#ff8a65`, `#fff0e9`, `#b65f42`, …) | done | `app/**`, `components/**`; only decorative avatar tints remain in `lib/photos-context.tsx` |
+| Dual-primary `bg-foreground` → `bg-primary` / outline buttons | done | no non-toast `bg-foreground` buttons left |
+| Contrast re-audit (15 routes × desktop 1280×900 + mobile 390×844) | done | **0 failures** (was 119 desktop / 116 mobile on `/`), **0** text < 12px, 0 console errors — `.shots/v2/audit-v2.json`, `.shots/v2/*.png` |
+| Tap targets ≥ 44px (header icons, nav, filters, tabs, chips, menu items) | done (partial) | `/` desktop 23/87 (was 53/89), mobile 24/97 (was 51/87); footer text links still < 44px |
+| Signed-out gates on private routes | done | `components/sign-in-required.tsx` on `/library`, `/account`, `/peaches`, `/notifications` |
+| Nav cleanup: duplicate mobile links, `/admin` out of customer nav/footer, duplicate FAQ | done | `components/peach-ui.tsx` |
+| Truthful copy + payment methods: demo checkout, OTP hint, mock disclaimers; card fields removed | done | `app/peaches` (Crypto: USDT-TRC20 / USDC-ERC20 / ETH + Telegram Stars), `app/[auth]` (any 6-digit code), `app/report`, `app/support`, `app/admin` |
+| Job status views: `blocked` ("on hold") + refund copy gated on `r.refunded` | done | `app/jobs/[id]/page.tsx`, `app/library/page.tsx` |
+| Create flow: inline guidance, saved-photo default tab, proportional slider ticks, styled checkbox | done | `app/create/*`, `components/photo-picker.tsx` |
+| Onboarding: first visit = AgeGate only, tour on visit 2, install banner after tour | done | `components/growth-overlays.tsx` |
+| Phase 8 prep: provider contract, capabilities, routing table, Wan frame/dimension math | done | `lib/providers/types.ts`, `lib/providers/routing.ts`, `lib/providers/workflow.ts` |
+| Phase 8 prep: ComfyUI API-format workflow templates + `manifest.json` | done | `worker/workflows/*.json`, `worker/manifest.json` |
+| Phase 8 prep: RunPod serverless handler, Dockerfile, requirements, model paths | done | `worker/handler.py`, `worker/Dockerfile`, `worker/requirements.txt`, `worker/extra_model_paths.yaml`, `worker/README.md` |
+| Phase 8 prep: contract tests (workflow JSON, placeholder parity, zod input, routing, frame math) | done | `tests/providers/contract.test.ts` |
+| Validate workflow node class names + model filenames on a real ComfyUI boot | **pending** | needs RunPod endpoint + network volume (Phase 8.3) |## 0. Where The Project Stands Today
 
 ### 0.1 What is mocked right now → what must become real
 
@@ -192,7 +212,7 @@
 - [x] CI pipeline (GitLab `.gitlab-ci.yml` — repo is `confirmx-group/peach-studio`): install → typecheck → lint → unit test → build → e2e (on MR/preview)
 - [ ] Branches: `main` protected, MR required, preview deploy per MR
 - [ ] Error monitoring skeleton: `@sentry/nextjs` initialised for web (worker added in Phase 14)
-- [ ] Resolve the UI/UX audit before backend wiring (or in a parallel branch): `UI-UX-AUDIT.md` Top 5 — token pass from `PALETTES.md`, signed-in/out gating, duplicate mobile nav, `/admin` removed from customer footer, `render-4819` refund copy, `blocked` status view on `/jobs/[id]`, slider tick math
+- [x] Resolve the UI/UX audit before backend wiring (or in a parallel branch): `UI-UX-AUDIT.md` Top 5 — token pass from `PALETTES.md`, signed-in/out gating, duplicate mobile nav, `/admin` removed from customer footer, `render-4819` refund copy, `blocked` status view on `/jobs/[id]`, slider tick math
 - [x] Update `README.md`: setup, env, scripts, architecture link, remove "Frontend-only / demo" framing
 - [ ] Optional but recommended: `knip` or `ts-prune` to remove dead exports before adding more code
 
@@ -552,12 +572,12 @@
 
 ### 8.2 Provider adapter interface
 
-- [ ] `lib/providers/types.ts`:
+- [x] `lib/providers/types.ts` (interface + zod worker contract shipped in Phase 8 prep; implementations in 8.3+):
   `generate(capability, inputs, config) → {providerJobId, provider}`
   `poll(providerJobId) → {status, progress, outputUrl?, error?}`
   `parseWebhook(req) → {providerJobId, status, progress, outputUrl?, error?}`
   `estimateCostUsd(capability, config) → number`
-- [ ] Capabilities enum: `scene_video`, `freeform_video`, `freeform_video_ref`, `photo_still`, `face_swap`, `upscale_1080p`, `interpolate`, `watermark_preview` (last three usually local ffmpeg/GPU steps, not providers)
+- [x] Capabilities enum: `scene_video`, `freeform_video`, `freeform_video_ref`, `photo_still`, `face_swap`, `upscale_1080p`, `interpolate`, `watermark_preview` (last three usually local ffmpeg/GPU steps, not providers)
 - [ ] Implementations: `RunPodProvider` (primary — self-hosted Wan 2.2 Remix v3 workflows), `SpicyApiProvider` / `FalProvider` / `ReplicateProvider` adult-safe endpoints (fallback, at least one), `MockProvider` (local dev + tests, returns fixture MP4). Hosted SFW APIs (Kling / Seedance / Veo) are **not** used as primary because they moderate adult content out
 - [ ] Routing table `lib/providers/routing.ts`: capability + scene_version → ordered provider list; automatic fallback if primary fails/times out before first byte; record `provider`, `provider_cost_usd` on the render
 - [ ] Contract tests for each adapter against recorded fixtures; MockProvider keeps CI free of GPU calls
@@ -566,8 +586,8 @@
 
 - [ ] Custom Docker image: ComfyUI + pinned custom nodes + API wrapper (e.g. `runpod` worker handler) that accepts `{workflow_key, inputs: signed URLs, config}` and returns `{output_url or base64→R2 signed PUT}`
 - [ ] Pin model weights in a RunPod network volume (or bake into image): **Wan 2.2 14B I2V fp8 (Apache 2.0) + Wan 2.2 Remix v3 (native NSFW, final release) + LightX2V 4-step Lightning LoRA** (umT5-XXL text encoder refuses nothing), identity (ReActor/InsightFace face swap, PuLID / InstantID / Phantom per bake-off), **Wan 2.2 Animate-2 14B** for reference-video motion, RIFE, Real-ESRGAN, face restore, NSFW classifier. Note: Wan 2.5/2.7 are API-only and Wan 3.0 is closed — Wan 2.2 stays the self-hosted generation
-- [ ] Workflow JSON templates in repo under `worker/workflows/` (one per capability + scene family), versioned; uploaded to ComfyUI API format; `workflow_key` stored in `scene_versions`
-- [ ] Worker API contract: input = presigned GET URLs (photos, source clip, ref video) + prompt/config; output = upload directly to presigned R2 PUT (avoid huge base64 responses); progress via ComfyUI websocket → RunPod `/status` or progress callback
+- [x] Workflow JSON templates in repo under `worker/workflows/` (starting templates, versioned via `worker/manifest.json`); confirm node/model names on first GPU boot — uploaded to ComfyUI API format; `workflow_key` stored in `scene_versions`
+- [x] Worker API contract (`lib/providers/types.ts` + `worker/handler.py`): input = presigned GET URLs (photos, source clip, ref video) + prompt/config; output = upload directly to presigned R2 PUT (avoid huge base64 responses); progress via ComfyUI websocket → RunPod `/status` or progress callback
 - [ ] RunPod endpoint config: GPU type per workflow — 24 GB RTX 4090 for Wan 2.2 14B fp8 + 4-step LoRA (640×640), 48 GB tier (L40S / RTX 6000 Ada) for fp16 or 720p without offloading, RTX 5090 / A100 for overflow; keep-warm/min workers for daytime, max workers, idle timeout, execution timeout ≥ longest job, flashboot enabled
 - [ ] `scripts/runpod-bench.ts`: benchmark each workflow (cold start, execution time, $/render, failure rate) and write results to `docs/pipeline-benchmarks.md`
 - [ ] Bake-off (D10): 5 fixture photos (2 diverse faces × 2 genders + 1 difficult lighting) × 6 representative scenes × (Wan 2.2 Remix v3 vs Wan 2.2 14B + NSFW LoRAs vs LTX-2.5 with uncensored Gemma encoder vs one adult-friendly API) → side-by-side grid reviewed by owner; pick primary + fallback per scene family

@@ -1,0 +1,150 @@
+import { z } from 'zod'
+
+export const CAPABILITIES = [
+  'scene_video',
+  'freeform_video',
+  'freeform_video_ref',
+  'photo_still',
+  'face_swap',
+  'upscale_1080p',
+  'interpolate',
+  'watermark_preview',
+] as const
+export type Capability = (typeof CAPABILITIES)[number]
+export const capabilitySchema = z.enum(CAPABILITIES)
+
+export const PROVIDER_IDS = ['runpod', 'spicyapi', 'mock'] as const
+export type ProviderId = (typeof PROVIDER_IDS)[number]
+export const providerIdSchema = z.enum(PROVIDER_IDS)
+
+export const QUALITIES = ['480p', '720p', '1080p'] as const
+export type ProviderQuality = (typeof QUALITIES)[number]
+export const qualitySchema = z.enum(QUALITIES)
+
+export const ORIENTATIONS = ['portrait', 'landscape'] as const
+export type Orientation = (typeof ORIENTATIONS)[number]
+
+/** Native Wan 2.2 playback rate. */
+export const WAN_FPS = 16
+
+/** Wan 2.2 latent length must be 4k + 1 frames; round to the nearest valid length. */
+export function wanFrames(durationSeconds: number, fps: number = WAN_FPS): number {
+  const raw = Math.max(1, Math.round(durationSeconds * fps)) + 1
+  const k = Math.max(1, Math.round((raw - 1) / 4))
+  return 4 * k + 1
+}
+
+const SHORT_SIDE: Record<ProviderQuality, number> = { '480p': 480, '720p': 720, '1080p': 1080 }
+
+/** 9:16 portrait or 16:9 landscape output at the requested quality tier (even pixel sizes). */
+export function resolveDimensions(quality: ProviderQuality, orientation: Orientation): { width: number; height: number } {
+  const short = SHORT_SIDE[quality]
+  const long = Math.round((short * 16) / 9 / 2) * 2
+  return orientation === 'portrait' ? { width: short, height: long } : { width: long, height: short }
+}
+
+export type RenderShape = { kind: 'video' | 'photo'; source: 'scene' | 'freeform' | 'photo'; hasRefVideo?: boolean }
+
+export function capabilityForRender(shape: RenderShape): Capability {
+  if (shape.kind === 'photo' || shape.source === 'photo') return 'photo_still'
+  if (shape.source === 'freeform') return shape.hasRefVideo ? 'freeform_video_ref' : 'freeform_video'
+  return 'scene_video'
+}
+
+/* -------------------------------------------------------------------------- */
+/* RunPod worker contract (shared with worker/handler.py and worker/manifest.json) */
+/* -------------------------------------------------------------------------- */
+
+export const workerPhotoSchema = z.object({
+  url: z.string().url(),
+  role: z.enum(['identity', 'reference']).default('identity'),
+})
+
+export const workerConfigSchema = z.object({
+  width: z.number().int().min(64).max(1920).optional(),
+  height: z.number().int().min(64).max(1920).optional(),
+  frames: z.number().int().min(5).max(1025).refine(n => (n - 1) % 4 === 0, 'Wan frame counts must be 4k + 1').optional(),
+  fps: z.number().int().min(8).max(60).optional(),
+  quality: qualitySchema.optional(),
+  seed: z.number().int().min(0).max(4294967295).optional(),
+  steps: z.number().int().min(1).max(50).optional(),
+  cfg: z.number().min(0).max(20).optional(),
+  shift: z.number().min(0).max(20).optional(),
+})
+
+export const workerOutputTargetSchema = z.object({
+  putUrl: z.string().url(),
+  key: z.string().min(1),
+  contentType: z.enum(['video/mp4', 'image/png', 'image/webp']).default('video/mp4'),
+})
+
+export const workerInputSchema = z.object({
+  workflowKey: z.string().min(1),
+  capability: capabilitySchema,
+  inputs: z.object({
+    photos: z.array(workerPhotoSchema).min(1).max(3),
+    sourceClipUrl: z.string().url().optional(),
+    refVideoUrl: z.string().url().optional(),
+  }),
+  prompt: z.string().max(2000).optional(),
+  negativePrompt: z.string().max(2000).optional(),
+  config: workerConfigSchema.default({}),
+  output: workerOutputTargetSchema,
+  callbackUrl: z.string().url().optional(),
+})
+export type WorkerInput = z.infer<typeof workerInputSchema>
+
+export const workerErrorSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  retryable: z.boolean(),
+})
+export type WorkerError = z.infer<typeof workerErrorSchema>
+
+export const workerOutputSchema = z.object({
+  ok: z.boolean(),
+  outputKey: z.string().optional(),
+  contentType: z.string().optional(),
+  width: z.number().int().optional(),
+  height: z.number().int().optional(),
+  frames: z.number().int().optional(),
+  fps: z.number().optional(),
+  durationMs: z.number().int().optional(),
+  comfyPromptId: z.string().optional(),
+  workflowKey: z.string().optional(),
+  error: workerErrorSchema.optional(),
+})
+export type WorkerOutput = z.infer<typeof workerOutputSchema>
+
+/* -------------------------------------------------------------------------- */
+/* Provider adapter interface (Phase 8.2)                                      */
+/* -------------------------------------------------------------------------- */
+
+export type ProviderJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
+
+export type GenerateResult = { providerJobId: string; provider: ProviderId; estimatedCostUsd: number }
+
+export type PollResult = {
+  status: ProviderJobStatus
+  progress: number
+  outputKey?: string
+  error?: WorkerError
+  costUsd?: number
+}
+
+export type WebhookEvent = {
+  providerJobId: string
+  status: ProviderJobStatus
+  progress?: number
+  outputKey?: string
+  error?: WorkerError
+}
+
+export interface ProviderAdapter {
+  readonly id: ProviderId
+  supports(capability: Capability): boolean
+  generate(input: WorkerInput): Promise<GenerateResult>
+  poll(providerJobId: string): Promise<PollResult>
+  parseWebhook(request: { headers: Record<string, string | undefined>; body: unknown }): WebhookEvent
+  estimateCostUsd(input: WorkerInput): number
+}

@@ -1,0 +1,104 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": { "unet_name": "{{model_unet}}", "weight_dtype": "default" },
+    "_meta": { "title": "Wan 2.2 Animate 14B" }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": { "clip_name": "{{model_text_encoder}}", "type": "wan", "device": "default" },
+    "_meta": { "title": "umT5-XXL text encoder" }
+  },
+  "3": {
+    "class_type": "CLIPTextEncode",
+    "inputs": { "clip": ["2", 0], "text": "{{prompt}}" },
+    "_meta": { "title": "Positive prompt" }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": { "clip": ["2", 0], "text": "{{negative_prompt}}" },
+    "_meta": { "title": "Negative prompt" }
+  },
+  "5": {
+    "class_type": "VAELoader",
+    "inputs": { "vae_name": "{{model_vae}}" },
+    "_meta": { "title": "Wan VAE" }
+  },
+  "6": {
+    "class_type": "CLIPVisionLoader",
+    "inputs": { "clip_name": "{{model_clip_vision}}" },
+    "_meta": { "title": "CLIP vision" }
+  },
+  "7": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "{{ref_image}}" },
+    "_meta": { "title": "Identity photo" }
+  },
+  "8": {
+    "class_type": "VHS_LoadVideo",
+    "inputs": {
+      "video": "{{ref_video}}",
+      "force_rate": 16,
+      "custom_width": 0,
+      "custom_height": 0,
+      "frame_load_cap": "{{frames}}",
+      "skip_first_frames": 0,
+      "select_every_nth": 1
+    },
+    "_meta": { "title": "Driving reference clip (frames cap = output frames)" }
+  },
+  "10": {
+    "class_type": "CLIPVisionEncode",
+    "inputs": { "clip_vision": ["6", 0], "image": ["7", 0], "crop": "none" },
+    "_meta": { "title": "Encode identity image" }
+  },
+  "9": {
+    "class_type": "WanAnimateToVideo",
+    "inputs": {
+      "positive": ["3", 0],
+      "negative": ["4", 0],
+      "vae": ["5", 0],
+      "clip_vision_output": ["10", 0],
+      "reference_image": ["7", 0],
+      "video": ["8", 0],
+      "width": "{{width}}",
+      "height": "{{height}}",
+      "length": "{{frames}}",
+      "batch_size": 1,
+      "continue_motion_max_frames": 5,
+      "video_frame_offset": 0
+    },
+    "_meta": { "title": "Animate conditioning" }
+  },
+  "11": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["1", 0],
+      "positive": ["9", 0],
+      "negative": ["9", 1],
+      "latent_image": ["9", 2],
+      "seed": "{{seed}}",
+      "steps": "{{steps}}",
+      "cfg": "{{cfg}}",
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    },
+    "_meta": { "title": "Sampler" }
+  },
+  "12": {
+    "class_type": "VAEDecode",
+    "inputs": { "samples": ["11", 0], "vae": ["5", 0] },
+    "_meta": { "title": "Decode frames" }
+  },
+  "13": {
+    "class_type": "CreateVideo",
+    "inputs": { "images": ["12", 0], "fps": "{{fps}}" },
+    "_meta": { "title": "Assemble video" }
+  },
+  "14": {
+    "class_type": "SaveVideo",
+    "inputs": { "video": ["13", 0], "filename_prefix": "{{output_prefix}}", "format": "mp4", "codec": "h264" },
+    "_meta": { "title": "Save MP4" }
+  }
+}

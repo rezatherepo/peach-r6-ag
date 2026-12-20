@@ -1,0 +1,78 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": { "ckpt_name": "{{model_checkpoint}}" },
+    "_meta": { "title": "SDXL photoreal checkpoint" }
+  },
+  "2": {
+    "class_type": "InstantIDModelLoader",
+    "inputs": { "instantid_file": "{{model_instantid}}" },
+    "_meta": { "title": "InstantID adapter" }
+  },
+  "3": {
+    "class_type": "InstantIDFaceAnalysis",
+    "inputs": { "provider": "CPU" },
+    "_meta": { "title": "Face analysis" }
+  },
+  "4": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "{{input_image}}" },
+    "_meta": { "title": "Identity photo" }
+  },
+  "5": {
+    "class_type": "CLIPTextEncode",
+    "inputs": { "clip": ["1", 1], "text": "{{prompt}}" },
+    "_meta": { "title": "Positive prompt" }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": { "clip": ["1", 1], "text": "{{negative_prompt}}" },
+    "_meta": { "title": "Negative prompt" }
+  },
+  "7": {
+    "class_type": "ApplyInstantID",
+    "inputs": {
+      "face_analysis": ["3", 0],
+      "image": ["4", 0],
+      "model": ["1", 0],
+      "positive": ["5", 0],
+      "negative": ["6", 0],
+      "instantid": ["2", 0],
+      "weight": "{{identity_weight}}",
+      "start_at": 0.0,
+      "end_at": 1.0
+    },
+    "_meta": { "title": "Inject identity" }
+  },
+  "8": {
+    "class_type": "EmptyLatentImage",
+    "inputs": { "width": "{{width}}", "height": "{{height}}", "batch_size": 1 },
+    "_meta": { "title": "Latent canvas" }
+  },
+  "9": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["7", 0],
+      "positive": ["7", 1],
+      "negative": ["7", 2],
+      "latent_image": ["8", 0],
+      "seed": "{{seed}}",
+      "steps": "{{steps}}",
+      "cfg": "{{cfg}}",
+      "sampler_name": "dpmpp_2m_sde",
+      "scheduler": "karras",
+      "denoise": 1.0
+    },
+    "_meta": { "title": "Sampler" }
+  },
+  "10": {
+    "class_type": "VAEDecode",
+    "inputs": { "samples": ["9", 0], "vae": ["1", 2] },
+    "_meta": { "title": "Decode still" }
+  },
+  "11": {
+    "class_type": "SaveImage",
+    "inputs": { "images": ["10", 0], "filename_prefix": "{{output_prefix}}" },
+    "_meta": { "title": "Save PNG" }
+  }
+}

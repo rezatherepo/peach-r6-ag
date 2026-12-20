@@ -1,0 +1,124 @@
+{
+  "6": {
+    "class_type": "CLIPLoader",
+    "inputs": { "clip_name": "{{model_text_encoder}}", "type": "wan", "device": "default" },
+    "_meta": { "title": "umT5-XXL text encoder" }
+  },
+  "7": {
+    "class_type": "CLIPTextEncode",
+    "inputs": { "clip": ["6", 0], "text": "{{prompt}}" },
+    "_meta": { "title": "Positive prompt" }
+  },
+  "8": {
+    "class_type": "CLIPTextEncode",
+    "inputs": { "clip": ["6", 0], "text": "{{negative_prompt}}" },
+    "_meta": { "title": "Negative prompt" }
+  },
+  "11": {
+    "class_type": "VAELoader",
+    "inputs": { "vae_name": "{{model_vae}}" },
+    "_meta": { "title": "Wan VAE" }
+  },
+  "37": {
+    "class_type": "UNETLoader",
+    "inputs": { "unet_name": "{{model_unet_high}}", "weight_dtype": "default" },
+    "_meta": { "title": "Wan 2.2 14B high-noise expert" }
+  },
+  "38": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": { "model": ["37", 0], "lora_name": "{{model_lora_high}}", "strength_model": 1.0 },
+    "_meta": { "title": "Lightning 4-step LoRA (high)" }
+  },
+  "57": {
+    "class_type": "ModelSamplingSD3",
+    "inputs": { "model": ["38", 0], "shift": "{{shift}}" },
+    "_meta": { "title": "Shift (high)" }
+  },
+  "55": {
+    "class_type": "UNETLoader",
+    "inputs": { "unet_name": "{{model_unet_low}}", "weight_dtype": "default" },
+    "_meta": { "title": "Wan 2.2 14B low-noise expert" }
+  },
+  "56": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": { "model": ["55", 0], "lora_name": "{{model_lora_low}}", "strength_model": 1.0 },
+    "_meta": { "title": "Lightning 4-step LoRA (low)" }
+  },
+  "58": {
+    "class_type": "ModelSamplingSD3",
+    "inputs": { "model": ["56", 0], "shift": "{{shift}}" },
+    "_meta": { "title": "Shift (low)" }
+  },
+  "52": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "{{input_image}}" },
+    "_meta": { "title": "Identity photo" }
+  },
+  "53": {
+    "class_type": "WanImageToVideo",
+    "inputs": {
+      "positive": ["7", 0],
+      "negative": ["8", 0],
+      "vae": ["11", 0],
+      "start_image": ["52", 0],
+      "width": "{{width}}",
+      "height": "{{height}}",
+      "length": "{{frames}}",
+      "batch_size": 1
+    },
+    "_meta": { "title": "Image to video conditioning" }
+  },
+  "59": {
+    "class_type": "KSamplerAdvanced",
+    "inputs": {
+      "model": ["57", 0],
+      "positive": ["53", 0],
+      "negative": ["53", 1],
+      "latent_image": ["53", 2],
+      "add_noise": "enable",
+      "noise_seed": "{{seed}}",
+      "steps": "{{steps}}",
+      "cfg": "{{cfg}}",
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "start_at_step": 0,
+      "end_at_step": "{{split_step}}",
+      "return_with_leftover_noise": "enable"
+    },
+    "_meta": { "title": "Sampler (high-noise steps)" }
+  },
+  "60": {
+    "class_type": "KSamplerAdvanced",
+    "inputs": {
+      "model": ["58", 0],
+      "positive": ["53", 0],
+      "negative": ["53", 1],
+      "latent_image": ["59", 0],
+      "add_noise": "disable",
+      "noise_seed": "{{seed}}",
+      "steps": "{{steps}}",
+      "cfg": "{{cfg}}",
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "start_at_step": "{{split_step}}",
+      "end_at_step": "{{steps}}",
+      "return_with_leftover_noise": "disable"
+    },
+    "_meta": { "title": "Sampler (low-noise steps)" }
+  },
+  "13": {
+    "class_type": "VAEDecode",
+    "inputs": { "samples": ["60", 0], "vae": ["11", 0] },
+    "_meta": { "title": "Decode frames" }
+  },
+  "14": {
+    "class_type": "CreateVideo",
+    "inputs": { "images": ["13", 0], "fps": "{{fps}}" },
+    "_meta": { "title": "Assemble video" }
+  },
+  "15": {
+    "class_type": "SaveVideo",
+    "inputs": { "video": ["14", 0], "filename_prefix": "{{output_prefix}}", "format": "mp4", "codec": "h264" },
+    "_meta": { "title": "Save MP4" }
+  }
+}

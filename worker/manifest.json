@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "handlerVersion": "0.1.0",
+  "placeholderPattern": "\\{\\{([a-z0-9_]+)\\}\\}",
+  "workflows": {
+    "wan22_scene_video": {
+      "capability": "scene_video",
+      "file": "wan22_scene_video.json",
+      "engine": "comfyui",
+      "gpu": "24GB (RTX 4090) at 480p/720p with fp8 weights + 4-step Lightning LoRA; 48GB tier for 720p without offloading",
+      "outputType": "video/mp4",
+      "description": "Wan 2.2 14B I2V (high-noise + low-noise experts) with official Comfy-Org fp8 weights and LightX2V 4-step Lightning LoRA. 4 steps, CFG 1, euler/simple, 16 fps, latent length 4k+1.",
+      "defaults": {
+        "model_unet_high": "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+        "model_unet_low": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
+        "model_lora_high": "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+        "model_lora_low": "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+        "model_text_encoder": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "model_vae": "wan_2.1_vae.safetensors",
+        "prompt": "A cinematic, natural scene with soft window light and gentle camera movement.",
+        "negative_prompt": "",
+        "input_image": "",
+        "width": 480,
+        "height": 854,
+        "frames": 129,
+        "fps": 16,
+        "seed": 42,
+        "steps": 4,
+        "cfg": 1.0,
+        "shift": 8.0,
+        "split_step": 2,
+        "output_prefix": "peach/wan22_scene"
+      },
+      "numeric": ["width", "height", "frames", "fps", "seed", "steps", "cfg", "shift", "split_step"],
+      "required": ["prompt", "input_image", "width", "height", "frames"],
+      "models": [
+        { "dir": "diffusion_models", "file": "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+        { "dir": "diffusion_models", "file": "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+        { "dir": "loras", "file": "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "source": "lightx2v/Wan2.2-Lightning" },
+        { "dir": "loras", "file": "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "source": "lightx2v/Wan2.2-Lightning" },
+        { "dir": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+        { "dir": "vae", "file": "wan_2.1_vae.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" }
+      ],
+      "customNodes": []
+    },
+    "wan22_remix_v3_scene_video": {
+      "capability": "scene_video",
+      "file": "wan22_remix_v3_scene_video.json",
+      "engine": "comfyui",
+      "gpu": "24GB (RTX 4090) fp8; 48GB tier for fp16/720p without offloading",
+      "outputType": "video/mp4",
+      "description": "Wan 2.2 Remix v3 (community NSFW I2V 14B fp8 checkpoint, high/low lighting experts) + optional Wan2.2-Lightning 4-step LoRAs, followed by ReActor face swap from the identity photo. Confidence check on first GPU boot: confirm the Remix v3 filenames and ReActor node signature.",
+      "defaults": {
+        "model_unet_high": "Wan2.2_Remix_NSFW_i2v_14b_high_lighting_fp8_e4m3fn_v3.0.safetensors",
+        "model_unet_low": "Wan2.2_Remix_NSFW_i2v_14b_low_lighting_fp8_e4m3fn_v3.0.safetensors",
+        "model_lora_high": "Wan2.2-Lightning_I2V-A14B-4steps-lora_HIGH_fp16.safetensors",
+        "model_lora_low": "Wan2.2-Lightning_I2V-A14B-4steps-lora_LOW_fp16.safetensors",
+        "model_text_encoder": "nsfw_wan_umt5-xxl_fp8_scaled.safetensors",
+        "model_vae": "wan_2.1_vae.safetensors",
+        "prompt": "Intimate cinematic portrait, natural motion, soft window light, gentle camera push-in.",
+        "negative_prompt": "",
+        "input_image": "",
+        "width": 480,
+        "height": 854,
+        "frames": 129,
+        "fps": 16,
+        "seed": 42,
+        "steps": 4,
+        "cfg": 1.0,
+        "shift": 8.0,
+        "split_step": 2,
+        "reactor_swap_model": "inswapper_128.onnx",
+        "output_prefix": "peach/wan22_remix_v3"
+      },
+      "numeric": ["width", "height", "frames", "fps", "seed", "steps", "cfg", "shift", "split_step"],
+      "required": ["prompt", "input_image", "width", "height", "frames"],
+      "models": [
+        { "dir": "diffusion_models", "file": "Wan2.2_Remix_NSFW_i2v_14b_high_lighting_fp8_e4m3fn_v3.0.safetensors", "source": "Wan 2.2 Remix v3 release (community checkpoint; confirm URL at download)" },
+        { "dir": "diffusion_models", "file": "Wan2.2_Remix_NSFW_i2v_14b_low_lighting_fp8_e4m3fn_v3.0.safetensors", "source": "Wan 2.2 Remix v3 release (community checkpoint; confirm URL at download)" },
+        { "dir": "loras", "file": "Wan2.2-Lightning_I2V-A14B-4steps-lora_HIGH_fp16.safetensors", "source": "lightx2v/Wan2.2-Lightning (optional; required by this template)" },
+        { "dir": "loras", "file": "Wan2.2-Lightning_I2V-A14B-4steps-lora_LOW_fp16.safetensors", "source": "lightx2v/Wan2.2-Lightning (optional; required by this template)" },
+        { "dir": "text_encoders", "file": "nsfw_wan_umt5-xxl_fp8_scaled.safetensors", "source": "Wan 2.2 Remix v3 text encoder" },
+        { "dir": "vae", "file": "wan_2.1_vae.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+        { "dir": "face_restore", "file": "codeformer.pth", "source": "ReActor / CodeFormer" }
+      ],
+      "customNodes": ["comfyui-reactor-node (ReActorFaceSwap, codeformer.pth, inswapper_128.onnx)"]
+    },
+    "wan22_animate_ref_video": {
+      "capability": "freeform_video_ref",
+      "file": "wan22_animate_ref_video.json",
+      "engine": "comfyui",
+      "gpu": "48GB tier recommended (Wan 2.2 Animate 14B bf16); 24GB works with fp8/int8 variant",
+      "outputType": "video/mp4",
+      "description": "Wan 2.2 Animate: a driving reference clip supplies motion, the identity photo supplies the face. Node signature of WanAnimateToVideo can drift between ComfyUI releases; confirm on first GPU boot (see README).",
+      "defaults": {
+        "model_unet": "wan2.2_animate_14B_bf16.safetensors",
+        "model_text_encoder": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "model_vae": "wan_2.1_vae.safetensors",
+        "model_clip_vision": "clip_vision_h.safetensors",
+        "prompt": "Natural, lifelike motion that matches the reference clip.",
+        "negative_prompt": "",
+        "ref_image": "",
+        "ref_video": "",
+        "width": 480,
+        "height": 854,
+        "frames": 81,
+        "fps": 16,
+        "seed": 42,
+        "steps": 6,
+        "cfg": 1.0,
+        "output_prefix": "peach/wan22_animate"
+      },
+      "numeric": ["width", "height", "frames", "fps", "seed", "steps", "cfg"],
+      "required": ["prompt", "ref_image", "ref_video", "width", "height", "frames"],
+      "models": [
+        { "dir": "diffusion_models", "file": "wan2.2_animate_14B_bf16.safetensors", "source": "Comfy-Org/Wan-2.2 (Hugging Face)" },
+        { "dir": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+        { "dir": "vae", "file": "wan_2.1_vae.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+        { "dir": "clip_vision", "file": "clip_vision_h.safetensors", "source": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged" }
+      ],
+      "customNodes": ["ComfyUI-VideoHelperSuite (VHS_LoadVideo)"]
+    },
+    "instantid_photo_still": {
+      "capability": "photo_still",
+      "file": "instantid_photo_still.json",
+      "engine": "comfyui",
+      "gpu": "24GB (RTX 4090) is more than enough for SDXL + InstantID",
+      "outputType": "image/png",
+      "description": "Photo mode: SDXL photoreal checkpoint + InstantID identity injection from the uploaded photo. 4:5 / 9:16 / 16:9 sizes come from config.width/height.",
+      "defaults": {
+        "model_checkpoint": "realvisxlV50_v50Bakedvae.safetensors",
+        "model_instantid": "ip-adapter.bin",
+        "prompt": "Editorial portrait photograph, natural skin texture, soft window light, 85mm lens, shallow depth of field.",
+        "negative_prompt": "cartoon, illustration, deformed, extra fingers, blurry, low quality, watermark, text",
+        "input_image": "",
+        "width": 864,
+        "height": 1080,
+        "seed": 42,
+        "steps": 28,
+        "cfg": 5.0,
+        "identity_weight": 0.8,
+        "output_prefix": "peach/photo_still"
+      },
+      "numeric": ["width", "height", "seed", "steps", "cfg", "identity_weight"],
+      "required": ["prompt", "input_image", "width", "height"],
+      "models": [
+        { "dir": "checkpoints", "file": "realvisxlV50_v50Bakedvae.safetensors", "source": "SG161222/RealVisXL_V5.0 (any SDXL photoreal checkpoint works)" },
+        { "dir": "instantid", "file": "ip-adapter.bin", "source": "InstantX/InstantID" },
+        { "dir": "instantid", "file": "ControlNetModel/diffusion_pytorch_model.safetensors", "source": "InstantX/InstantID" }
+      ],
+      "customNodes": ["comfyui_instantid (InstantIDModelLoader, InstantIDFaceAnalysis, ApplyInstantID)"]
+    },
+    "upscale_real_esrgan": {
+      "capability": "upscale_1080p",
+      "file": "upscale_real_esrgan.json",
+      "engine": "comfyui",
+      "outputType": "image/png",
+      "gpu": "24GB (RTX 4090)",
+      "description": "Post step: Real-ESRGAN x2 upscale then Lanczos resize to the clean-tier target (1080x1920 portrait / 1920x1080 landscape).",
+      "defaults": {
+        "model_upscale": "RealESRGAN_x2plus.pth",
+        "input_image": "",
+        "width": 1080,
+        "height": 1920,
+        "output_prefix": "peach/upscaled"
+      },
+      "numeric": ["width", "height"],
+      "required": ["input_image", "width", "height"],
+      "models": [
+        { "dir": "upscale_models", "file": "RealESRGAN_x2plus.pth", "source": "xinntao/Real-ESRGAN" }
+      ],
+      "customNodes": []
+    },
+    "rife_interpolate": {
+      "capability": "interpolate",
+      "file": "rife_interpolate.json",
+      "engine": "comfyui",
+      "gpu": "24GB (RTX 4090); RIFE is light",
+      "outputType": "video/mp4",
+      "description": "Post step: RIFE frame interpolation. Set interp_multiplier = target_fps / source_fps (e.g. 16 fps -> 24 fps needs 1.5; 16 -> 32 needs 2).",
+      "defaults": {
+        "model_rife": "rife47.pth",
+        "input_video": "",
+        "interp_multiplier": 2.0,
+        "fps": 32,
+        "output_prefix": "peach/interpolated"
+      },
+      "numeric": ["interp_multiplier", "fps"],
+      "required": ["input_video", "interp_multiplier", "fps"],
+      "models": [
+        { "dir": "frame_interpolation", "file": "rife47.pth", "source": "ComfyUI-Frame-Interpolation models (auto-downloaded on first run)" }
+      ],
+      "customNodes": ["ComfyUI-Frame-Interpolation (RIFE VFI)", "ComfyUI-VideoHelperSuite (VHS_LoadVideo)"]
+    }
+  }
+}

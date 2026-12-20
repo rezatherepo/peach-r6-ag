@@ -1,0 +1,38 @@
+{
+  "1": {
+    "class_type": "VHS_LoadVideo",
+    "inputs": {
+      "video": "{{input_video}}",
+      "force_rate": 16,
+      "custom_width": 0,
+      "custom_height": 0,
+      "frame_load_cap": 0,
+      "skip_first_frames": 0,
+      "select_every_nth": 1
+    },
+    "_meta": { "title": "Raw clip (16 fps)" }
+  },
+  "2": {
+    "class_type": "RIFE VFI",
+    "inputs": {
+      "ckpt_name": "{{model_rife}}",
+      "frames": ["1", 0],
+      "clear_cache_after_n_frames": 10,
+      "multiplier": "{{interp_multiplier}}",
+      "fast_mode": true,
+      "ensemble": true,
+      "scale_factor": 1.0
+    },
+    "_meta": { "title": "Frame interpolation" }
+  },
+  "3": {
+    "class_type": "CreateVideo",
+    "inputs": { "images": ["2", 0], "fps": "{{fps}}" },
+    "_meta": { "title": "Assemble video" }
+  },
+  "4": {
+    "class_type": "SaveVideo",
+    "inputs": { "video": ["3", 0], "filename_prefix": "{{output_prefix}}", "format": "mp4", "codec": "h264" },
+    "_meta": { "title": "Save MP4" }
+  }
+}
