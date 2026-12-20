@@ -1,0 +1,4 @@
+# Keep shell scripts and container files LF so the RunPod image builds from Windows checkouts.
+*.sh text eol=lf
+worker/Dockerfile text eol=lf
+worker/** text eol=lf
