@@ -91,5 +91,422 @@
       ],
       "trio_misrouted_frames": 0
     }
+  },
+  "gate2b": {
+    "nsfw_filter_proof": {
+      "detect_nsfw_source": "def detect_nsfw(vision_frame) -> bool:\n\treturn False",
+      "note": "Unpatched FaceFusion 3.7.1 runs NSFW content_analyser models and exits code 3 on explicit content; patched returns False."
+    },
+    "A_explicit": {
+      "wan": {
+        "prompt_id": "b80b7a5a-5f6c-4c13-9d53-6788ca975173",
+        "wall_s": 339.4,
+        "peak_vram_mb": 64933,
+        "cost_usd": 0.2536,
+        "probe": {
+          "programs": [],
+          "streams": [
+            {
+              "codec_name": "h264",
+              "codec_type": "video",
+              "width": 720,
+              "height": 1280,
+              "r_frame_rate": "24/1",
+              "duration": "5.041667",
+              "nb_frames": "121"
+            }
+          ]
+        },
+        "outputs": [
+          "/workspace/ComfyUI/output/peach_explicit_wan_00001.mp4"
+        ]
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 121,
+        "duration_seconds": 5.042,
+        "actor_count": 1,
+        "authoring_warnings": [],
+        "author_wall_s": 4.41,
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 72,
+            "ref_pos": 0,
+            "bbox": [
+              354,
+              232,
+              552,
+              520
+            ],
+            "face_size_px": 198,
+            "gender_guess": "female",
+            "best_hyperswap_variant": "hyperswap_1c_256",
+            "ref_face_distance": 0.3,
+            "mask_video_path": "masks/actor_1.mp4",
+            "mask_scale": 1.75,
+            "z_order": 0
+          }
+        ]
+      },
+      "swap": {
+        "exit_code": 0,
+        "mode": "mask_crop",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "photos": [
+          "templates/gate1/photos/man_b.jpg"
+        ],
+        "execution_provider": "cuda",
+        "startup_ms": 864,
+        "per_actor_ms": [
+          24762
+        ],
+        "total_ms": 33077,
+        "wall_s": 33.13,
+        "fps": 3.66,
+        "peak_vram_mb": 8786,
+        "peak_disk_mb": 178.4,
+        "cost_usd": 0.0247,
+        "audio_md5_match": null,
+        "audio_note": "n/a (Wan 2.2 output has no audio stream)",
+        "metrics": {
+          "actors": [
+            {
+              "actor_id": "actor_1",
+              "arcface_mean": 0.6535,
+              "arcface_p10": 0.6359,
+              "orig_actor_sim_mean": 0.167,
+              "swap_liveness_drop": 0.833,
+              "flicker_mean": 0.0123
+            }
+          ],
+          "trio_misrouted_frames": 0
+        }
+      }
+    },
+    "B_svi_8s": {
+      "wan": {
+        "prompt_id": "07d40396-577e-4bfb-90b5-8d8f17b005d8",
+        "wall_s": 309.36,
+        "peak_vram_mb": 64901,
+        "cost_usd": 0.2312,
+        "probe": {
+          "programs": [],
+          "streams": [
+            {
+              "codec_name": "h264",
+              "codec_type": "video",
+              "width": 720,
+              "height": 1280,
+              "r_frame_rate": "24/1",
+              "duration": "8.041667",
+              "nb_frames": "193"
+            }
+          ]
+        },
+        "outputs": [
+          "/workspace/ComfyUI/output/peach_svi_8s_seg1_00001.mp4",
+          "/workspace/ComfyUI/output/peach_svi_8s_seg2_00001.mp4"
+        ],
+        "merged_path": "/workspace/peach-r6-ag/templates/gate2/wan_clip_8s.mp4"
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 193,
+        "duration_seconds": 8.042,
+        "actor_count": 1,
+        "authoring_warnings": [],
+        "author_wall_s": 6.27,
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 68,
+            "ref_pos": 0,
+            "bbox": [
+              248,
+              231,
+              674,
+              838
+            ],
+            "face_size_px": 426,
+            "gender_guess": "female",
+            "best_hyperswap_variant": "hyperswap_1c_256",
+            "ref_face_distance": 0.3,
+            "mask_video_path": "masks/actor_1.mp4",
+            "mask_scale": 1.75,
+            "z_order": 0
+          }
+        ]
+      }
+    },
+    "C_duo": {
+      "wan": {
+        "prompt_id": "7f529da7-3539-4135-8955-ee5f977d830e",
+        "wall_s": 210.31,
+        "peak_vram_mb": 65652,
+        "cost_usd": 0.1571,
+        "probe": {
+          "programs": [],
+          "streams": [
+            {
+              "codec_name": "h264",
+              "codec_type": "video",
+              "width": 720,
+              "height": 1280,
+              "r_frame_rate": "24/1",
+              "duration": "5.041667",
+              "nb_frames": "121"
+            }
+          ]
+        },
+        "outputs": [
+          "/workspace/ComfyUI/output/peach_duo_wan_00001.mp4"
+        ]
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 121,
+        "duration_seconds": 5.042,
+        "actor_count": 2,
+        "authoring_warnings": [],
+        "author_wall_s": 5.44,
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 28,
+            "ref_pos": 0,
+            "bbox": [
+              224,
+              514,
+              416,
+              781
+            ],
+            "face_size_px": 192,
+            "gender_guess": "female",
+            "best_hyperswap_variant": "hyperswap_1c_256",
+            "ref_face_distance": 0.3,
+            "mask_video_path": "masks/actor_1.mp4",
+            "mask_scale": 1.75,
+            "z_order": 1
+          },
+          {
+            "actor_id": "actor_2",
+            "ref_frame": 88,
+            "ref_pos": 1,
+            "bbox": [
+              461,
+              492,
+              646,
+              751
+            ],
+            "face_size_px": 185,
+            "gender_guess": "female",
+            "best_hyperswap_variant": "hyperswap_1c_256",
+            "ref_face_distance": 0.3,
+            "mask_video_path": "masks/actor_2.mp4",
+            "mask_scale": 1.75,
+            "z_order": 0
+          }
+        ]
+      },
+      "swap": {
+        "exit_code": 0,
+        "mode": "mask_first",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "photos": [
+          "templates/gate1/photos/woman_b.jpg",
+          "templates/gate1/photos/man_a.jpg"
+        ],
+        "execution_provider": "cuda",
+        "startup_ms": 777,
+        "per_actor_ms": [
+          23247,
+          24600
+        ],
+        "total_ms": 65861,
+        "wall_s": 65.89,
+        "fps": 1.84,
+        "peak_vram_mb": 8945,
+        "peak_disk_mb": 153.3,
+        "cost_usd": 0.0492,
+        "audio_md5_match": null,
+        "audio_note": "n/a (Wan 2.2 output has no audio stream)",
+        "metrics": {
+          "actors": [
+            {
+              "actor_id": "actor_1",
+              "arcface_mean": 0.6754,
+              "arcface_p10": 0.6664,
+              "orig_actor_sim_mean": 0.2027,
+              "swap_liveness_drop": 0.7973,
+              "flicker_mean": 0.0293
+            },
+            {
+              "actor_id": "actor_2",
+              "arcface_mean": 0.7175,
+              "arcface_p10": 0.7008,
+              "orig_actor_sim_mean": 0.1028,
+              "swap_liveness_drop": 0.8972,
+              "flicker_mean": 0.0218
+            }
+          ],
+          "trio_misrouted_frames": 0
+        }
+      }
+    },
+    "D_trio": {
+      "wan": {
+        "prompt_id": "d4db7045-e784-437e-a252-c7256ab4f426",
+        "wall_s": 198.2,
+        "peak_vram_mb": 66101,
+        "cost_usd": 0.1481,
+        "probe": {
+          "programs": [],
+          "streams": [
+            {
+              "codec_name": "h264",
+              "codec_type": "video",
+              "width": 720,
+              "height": 1280,
+              "r_frame_rate": "24/1",
+              "duration": "5.041667",
+              "nb_frames": "121"
+            }
+          ]
+        },
+        "outputs": [
+          "/workspace/ComfyUI/output/peach_trio_wan_00001.mp4"
+        ]
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 121,
+        "duration_seconds": 5.042,
+        "actor_count": 3,
+        "authoring_warnings": [],
+        "author_wall_s": 5.67,
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 104,
+            "ref_pos": 0,
+            "bbox": [
+              128,
+              474,
+              298,
+              706
+            ],
+            "face_size_px": 170,
+            "gender_guess": "female",
+            "best_hyperswap_variant": "hyperswap_1c_256",
+            "ref_face_distance": 0.3,
+            "mask_video_path": "masks/actor_1.mp4",
+            "mask_scale": 1.75,
+            "z_order": 2
+          },
+          {
+            "actor_id": "actor_2",
+            "ref_frame": 4,
+            "ref_pos": 1,
+            "bbox": [
+              303,
+              491,
+              458,
+              712
+            ],
+            "face_size_px": 155,
+            "gender_guess": "female",
+            "best_hyperswap_variant": "hyperswap_1c_256",
+            "ref_face_distance": 0.3,
+            "mask_video_path": "masks/actor_2.mp4",
+            "mask_scale": 1.75,
+            "z_order": 0
+          },
+          {
+            "actor_id": "actor_3",
+            "ref_frame": 84,
+            "ref_pos": 2,
+            "bbox": [
+              504,
+              507,
+              666,
+              743
+            ],
+            "face_size_px": 162,
+            "gender_guess": "female",
+            "best_hyperswap_variant": "hyperswap_1c_256",
+            "ref_face_distance": 0.3,
+            "mask_video_path": "masks/actor_3.mp4",
+            "mask_scale": 1.75,
+            "z_order": 1
+          }
+        ]
+      },
+      "swap": {
+        "exit_code": 0,
+        "mode": "mask_first",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "photos": [
+          "templates/gate1/photos/man_b.jpg",
+          "templates/gate1/photos/woman_b.jpg",
+          "templates/gate1/photos/man_a.jpg"
+        ],
+        "execution_provider": "cuda",
+        "startup_ms": 798,
+        "per_actor_ms": [
+          25023,
+          25163,
+          24160
+        ],
+        "total_ms": 100881,
+        "wall_s": 100.92,
+        "fps": 1.2,
+        "peak_vram_mb": 9445,
+        "peak_disk_mb": 151.2,
+        "cost_usd": 0.0754,
+        "audio_md5_match": null,
+        "audio_note": "n/a (Wan 2.2 output has no audio stream)",
+        "metrics": {
+          "actors": [
+            {
+              "actor_id": "actor_1",
+              "arcface_mean": 0.6676,
+              "arcface_p10": 0.6492,
+              "orig_actor_sim_mean": 0.1771,
+              "swap_liveness_drop": 0.8229,
+              "flicker_mean": 0.0177
+            },
+            {
+              "actor_id": "actor_2",
+              "arcface_mean": 0.7359,
+              "arcface_p10": 0.7246,
+              "orig_actor_sim_mean": 0.289,
+              "swap_liveness_drop": 0.711,
+              "flicker_mean": 0.0214
+            },
+            {
+              "actor_id": "actor_3",
+              "arcface_mean": 0.6518,
+              "arcface_p10": 0.633,
+              "orig_actor_sim_mean": 0.163,
+              "swap_liveness_drop": 0.837,
+              "flicker_mean": 0.0168
+            }
+          ],
+          "trio_misrouted_frames": 0
+        }
+      }
+    }
   }
 }
