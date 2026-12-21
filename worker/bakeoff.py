@@ -37,9 +37,46 @@ VARIANTS = [
     "hyperswap_1c_256",
     "hyperswap_1a_256",
     "hyperswap_1b_256",
-    "alphaface_256",
     "inswapper_128_fp16",
+    "simswap_unofficial_512",
+    "uniface_256",
 ]
+
+
+def _write_summary(out_dir: Path, rows: list[dict[str, Any]]) -> None:
+    """Rewrite summary.json incrementally and flush to disk."""
+    summary_path = out_dir / "summary.json"
+    with summary_path.open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps(rows, indent=2) + "\n")
+        fh.flush()
+
+
+def _write_report(out_dir: Path, rows: list[dict[str, Any]]) -> str:
+    """Render report.md from summary rows (including any error rows)."""
+    lines = [
+        "| Clip | Mode | Variant | Boost | Photos | Startup ms | Total s | Peak MB | $/clip | Misrouted | Actors (mean/p10/drop/flicker) |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for r in rows:
+        if "error" in r:
+            lines.append(
+                f"| {r.get('clip', '?')} | {r.get('mode', '?')} | {r.get('variant', '?')} | "
+                f"{r.get('pixel_boost', '?')} | {r.get('photos_per_slot', '?')} | "
+                f"ERROR | - | - | - | - | {r['error']} |"
+            )
+            continue
+        astr = "; ".join(
+            f"{a['actor_id']}: {a['arcface_mean']}/{a['arcface_p10']}/{a['swap_liveness_drop']}/{a['flicker_mean']}"
+            for a in r["metrics"]["actors"]
+        )
+        lines.append(
+            f"| {r['clip']} | {r['mode']} | {r['variant']} | {r['pixel_boost']} | {r['photos_per_slot']} | "
+            f"{r['startup_ms']} | {r['total_ms']/1000:.1f} | {r['peak_disk_mb']} | ${r['cost_usd']:.4f} | "
+            f"{r['metrics']['trio_misrouted_frames']} | {astr} |"
+        )
+    text = "\n".join(lines) + "\n"
+    (out_dir / "report.md").write_text(text, encoding="utf-8")
+    return text
 
 
 def _probe_frame_count(video_path: Path) -> Optional[int]:
@@ -412,27 +449,77 @@ def main(argv: Optional[list[str]] = None) -> int:
             variants = VARIANTS if (kind == "solo" and mode == "mask_first") else ["hyperswap_1c_256"]
             for variant in variants:
                 out_mp4 = args.out / f"{clip['id']}_{mode}_{variant}.mp4"
+                try:
+                    res = swap(
+                        clip["template"],
+                        clip["photos"],
+                        clip["metadata"],
+                        out_mp4,
+                        mode=mode,  # type: ignore[arg-type]
+                        variant=variant,
+                        pixel_boost="512x512",
+                        execution_provider=args.provider,
+                    )
+                    _save_4up_sbs(Path(clip["template"]), out_mp4, args.out / f"{clip['id']}_{mode}_{variant}_4up.png", frame_count)
+                    metrics = _evaluate_clip(out_mp4, clip["photos"], meta, sample_every=sample_every)
+                    out_audio_md5 = _audio_md5(out_mp4)
+                    cost = (res.total_ms / 1000.0) * (gpu_hr / 3600.0)
+                    rows.append(
+                        {
+                            "clip": clip["id"],
+                            "kind": kind,
+                            "mode": mode,
+                            "variant": variant,
+                            "pixel_boost": "512x512",
+                            "photos_per_slot": 1,
+                            "execution_provider": args.provider,
+                            "startup_ms": res.startup_ms,
+                            "per_actor_ms": res.per_actor_ms,
+                            "total_ms": res.total_ms,
+                            "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
+                            "peak_vram_mb": res.peak_vram_mb,
+                            "cost_usd": round(cost, 4),
+                            "audio_md5_match": (tpl_audio_md5 is not None and out_audio_md5 == tpl_audio_md5),
+                            "metrics": metrics,
+                        }
+                    )
+                except Exception as exc:
+                    rows.append(
+                        {
+                            "clip": clip["id"],
+                            "kind": kind,
+                            "mode": mode,
+                            "variant": variant,
+                            "pixel_boost": "512x512",
+                            "photos_per_slot": 1,
+                            "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                        }
+                    )
+                _write_summary(args.out, rows)
+
+        # Extra matrix checks: pixel_boost 1024 (Solo) & 2-photo avg (profile Solo)
+        if kind == "solo" and clip.get("test_1024", True):
+            out_1024 = args.out / f"{clip['id']}_1024_hyperswap_1c.mp4"
+            try:
                 res = swap(
                     clip["template"],
                     clip["photos"],
                     clip["metadata"],
-                    out_mp4,
-                    mode=mode,  # type: ignore[arg-type]
-                    variant=variant,
-                    pixel_boost="512x512",
+                    out_1024,
+                    mode="mask_first",
+                    variant="hyperswap_1c_256",
+                    pixel_boost="1024x1024",
                     execution_provider=args.provider,
                 )
-                _save_4up_sbs(Path(clip["template"]), out_mp4, args.out / f"{clip['id']}_{mode}_{variant}_4up.png", frame_count)
-                metrics = _evaluate_clip(out_mp4, clip["photos"], meta, sample_every=sample_every)
-                out_audio_md5 = _audio_md5(out_mp4)
-                cost = (res.total_ms / 1000.0) * (gpu_hr / 3600.0)
+                _save_4up_sbs(Path(clip["template"]), out_1024, args.out / f"{clip['id']}_1024_hyperswap_1c_4up.png", frame_count)
+                metrics = _evaluate_clip(out_1024, clip["photos"], meta, sample_every=sample_every)
                 rows.append(
                     {
                         "clip": clip["id"],
                         "kind": kind,
-                        "mode": mode,
-                        "variant": variant,
-                        "pixel_boost": "512x512",
+                        "mode": "mask_first",
+                        "variant": "hyperswap_1c_256",
+                        "pixel_boost": "1024x1024",
                         "photos_per_slot": 1,
                         "execution_provider": args.provider,
                         "startup_ms": res.startup_ms,
@@ -440,98 +527,75 @@ def main(argv: Optional[list[str]] = None) -> int:
                         "total_ms": res.total_ms,
                         "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
                         "peak_vram_mb": res.peak_vram_mb,
-                        "cost_usd": round(cost, 4),
-                        "audio_md5_match": (tpl_audio_md5 is not None and out_audio_md5 == tpl_audio_md5),
+                        "cost_usd": round((res.total_ms / 1000.0) * (gpu_hr / 3600.0), 4),
+                        "audio_md5_match": (tpl_audio_md5 is not None and _audio_md5(out_1024) == tpl_audio_md5),
                         "metrics": metrics,
                     }
                 )
-
-        # Extra matrix checks: pixel_boost 1024 (Solo) & 2-photo avg (profile Solo)
-        if kind == "solo" and clip.get("test_1024", True):
-            out_1024 = args.out / f"{clip['id']}_1024_hyperswap_1c.mp4"
-            res = swap(
-                clip["template"],
-                clip["photos"],
-                clip["metadata"],
-                out_1024,
-                mode="mask_first",
-                variant="hyperswap_1c_256",
-                pixel_boost="1024x1024",
-                execution_provider=args.provider,
-            )
-            _save_4up_sbs(Path(clip["template"]), out_1024, args.out / f"{clip['id']}_1024_hyperswap_1c_4up.png", frame_count)
-            metrics = _evaluate_clip(out_1024, clip["photos"], meta, sample_every=sample_every)
-            rows.append(
-                {
-                    "clip": clip["id"],
-                    "kind": kind,
-                    "mode": "mask_first",
-                    "variant": "hyperswap_1c_256",
-                    "pixel_boost": "1024x1024",
-                    "photos_per_slot": 1,
-                    "execution_provider": args.provider,
-                    "startup_ms": res.startup_ms,
-                    "per_actor_ms": res.per_actor_ms,
-                    "total_ms": res.total_ms,
-                    "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
-                    "peak_vram_mb": res.peak_vram_mb,
-                    "cost_usd": round((res.total_ms / 1000.0) * (gpu_hr / 3600.0), 4),
-                    "audio_md5_match": (tpl_audio_md5 is not None and _audio_md5(out_1024) == tpl_audio_md5),
-                    "metrics": metrics,
-                }
-            )
+            except Exception as exc:
+                rows.append(
+                    {
+                        "clip": clip["id"],
+                        "kind": kind,
+                        "mode": "mask_first",
+                        "variant": "hyperswap_1c_256",
+                        "pixel_boost": "1024x1024",
+                        "photos_per_slot": 1,
+                        "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                    }
+                )
+            _write_summary(args.out, rows)
         if clip.get("profile_2photo_extra"):
             photos2 = [clip["photos"][0] + clip["profile_2photo_extra"]]
             out_2p = args.out / f"{clip['id']}_2photo_hyperswap_1c.mp4"
-            res = swap(
-                clip["template"],
-                photos2,
-                clip["metadata"],
-                out_2p,
-                mode="mask_first",
-                variant="hyperswap_1c_256",
-                pixel_boost="512x512",
-                execution_provider=args.provider,
-            )
-            _save_4up_sbs(Path(clip["template"]), out_2p, args.out / f"{clip['id']}_2photo_hyperswap_1c_4up.png", frame_count)
-            metrics = _evaluate_clip(out_2p, photos2, meta, sample_every=sample_every)
-            rows.append(
-                {
-                    "clip": clip["id"],
-                    "kind": kind,
-                    "mode": "mask_first",
-                    "variant": "hyperswap_1c_256",
-                    "pixel_boost": "512x512",
-                    "photos_per_slot": 2,
-                    "execution_provider": args.provider,
-                    "startup_ms": res.startup_ms,
-                    "per_actor_ms": res.per_actor_ms,
-                    "total_ms": res.total_ms,
-                    "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
-                    "peak_vram_mb": res.peak_vram_mb,
-                    "cost_usd": round((res.total_ms / 1000.0) * (gpu_hr / 3600.0), 4),
-                    "audio_md5_match": (tpl_audio_md5 is not None and _audio_md5(out_2p) == tpl_audio_md5),
-                    "metrics": metrics,
-                }
-            )
+            try:
+                res = swap(
+                    clip["template"],
+                    photos2,
+                    clip["metadata"],
+                    out_2p,
+                    mode="mask_first",
+                    variant="hyperswap_1c_256",
+                    pixel_boost="512x512",
+                    execution_provider=args.provider,
+                )
+                _save_4up_sbs(Path(clip["template"]), out_2p, args.out / f"{clip['id']}_2photo_hyperswap_1c_4up.png", frame_count)
+                metrics = _evaluate_clip(out_2p, photos2, meta, sample_every=sample_every)
+                rows.append(
+                    {
+                        "clip": clip["id"],
+                        "kind": kind,
+                        "mode": "mask_first",
+                        "variant": "hyperswap_1c_256",
+                        "pixel_boost": "512x512",
+                        "photos_per_slot": 2,
+                        "execution_provider": args.provider,
+                        "startup_ms": res.startup_ms,
+                        "per_actor_ms": res.per_actor_ms,
+                        "total_ms": res.total_ms,
+                        "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
+                        "peak_vram_mb": res.peak_vram_mb,
+                        "cost_usd": round((res.total_ms / 1000.0) * (gpu_hr / 3600.0), 4),
+                        "audio_md5_match": (tpl_audio_md5 is not None and _audio_md5(out_2p) == tpl_audio_md5),
+                        "metrics": metrics,
+                    }
+                )
+            except Exception as exc:
+                rows.append(
+                    {
+                        "clip": clip["id"],
+                        "kind": kind,
+                        "mode": "mask_first",
+                        "variant": "hyperswap_1c_256",
+                        "pixel_boost": "512x512",
+                        "photos_per_slot": 2,
+                        "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                    }
+                )
+            _write_summary(args.out, rows)
 
-    (args.out / "summary.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
-    lines = [
-        "| Clip | Mode | Variant | Boost | Photos | Startup ms | Total s | Peak MB | $/clip | Misrouted | Actors (mean/p10/drop/flicker) |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    for r in rows:
-        astr = "; ".join(
-            f"{a['actor_id']}: {a['arcface_mean']}/{a['arcface_p10']}/{a['swap_liveness_drop']}/{a['flicker_mean']}"
-            for a in r["metrics"]["actors"]
-        )
-        lines.append(
-            f"| {r['clip']} | {r['mode']} | {r['variant']} | {r['pixel_boost']} | {r['photos_per_slot']} | "
-            f"{r['startup_ms']} | {r['total_ms']/1000:.1f} | {r['peak_disk_mb']} | ${r['cost_usd']:.4f} | "
-            f"{r['metrics']['trio_misrouted_frames']} | {astr} |"
-        )
-    (args.out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
+    _write_summary(args.out, rows)
+    print(_write_report(args.out, rows), end="")
     return 0
 
 
