@@ -1,6 +1,9 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
-export function useFocusTrap<T extends HTMLElement>(active: boolean, dialogRef: RefObject<T | null>) {
+export function useFocusTrap<T extends HTMLElement>(active: boolean, dialogRef: RefObject<T | null>, onClose?: () => void) {
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose }, [onClose])
+
   useEffect(() => {
     if (!active) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -8,6 +11,13 @@ export function useFocusTrap<T extends HTMLElement>(active: boolean, dialogRef: 
     const focusable = () => [...(dialog?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])]
     focusable()[0]?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (onCloseRef.current) {
+          event.preventDefault()
+          onCloseRef.current()
+        }
+        return
+      }
       if (event.key !== 'Tab') return
       const items = focusable()
       if (!items.length) { event.preventDefault(); return }

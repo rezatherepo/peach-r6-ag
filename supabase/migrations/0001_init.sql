@@ -257,7 +257,7 @@ create table public.scenes (
   description text not null default '',
   duration_seconds smallint not null check (duration_seconds in (8, 15)),
   cast_type text not null check (cast_type in ('solo', 'duo', 'trio')),
-  reference_count smallint not null check (reference_count in (1, 2)),
+  reference_count smallint not null check (reference_count in (1, 2, 3)),
   required_plan text not null default 'starter' check (required_plan in ('starter', 'studio')),
   is_new boolean not null default false,
   is_try_free boolean not null default false,

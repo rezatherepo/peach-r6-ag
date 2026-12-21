@@ -7,7 +7,7 @@ export type Scene = {
   categories: string[]
   durationSeconds: 8 | 15
   cast: 'Solo' | 'Duo' | 'Trio'
-  referenceCount: 1 | 2
+  referenceCount: 1 | 2 | 3
   requiredPlan: 'Starter' | 'Studio'
   isNew: boolean
   isTryFree: boolean
@@ -30,21 +30,24 @@ const titles = [
   ['Take your time','A slower scene for a softer day.','Slow','Solo'],['Neon daydream','A bright thought after dark.','E-girl','Solo'],['The last dance','Make a moment of the ordinary.','Intense','Duo'],['Morning, again','Another day, another little beginning.','Standing','Solo'],
 ]
 const categoryCycle = ['POV','Solo','Duo','Trio','You in it','Close-up','Standing','Slow','Intense','Goth','E-girl','Holiday','Night']
+const secondaryPool = categoryCycle.filter(item => item !== 'Solo' && item !== 'Duo' && item !== 'Trio')
 export const categories = ['All','Try free','New',...categoryCycle]
 export const scenes: Scene[] = titles.map(([title, tagline, tag, cast], index) => {
   const hue = (index * 31 + 18) % 360
   const durationSeconds = index % 3 === 0 || cast !== 'Solo' ? 15 : 8
   const actualCast = cast as Scene['cast']
   const isTryFree = index === 1
+  const secondary = secondaryPool[index % secondaryPool.length]
   const categories = [tag]
-  if (!categories.includes(categoryCycle[index % categoryCycle.length])) categories.push(categoryCycle[index % categoryCycle.length])
+  if (!categories.includes(secondary)) categories.push(secondary)
   return {
     id: title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),
     slug: title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),
     title, tagline, description: `${tagline} Thoughtfully framed with natural movement and an original, cinematic atmosphere.`, categories,
-    durationSeconds: durationSeconds as 8 | 15, cast: actualCast, referenceCount: actualCast === 'Solo' ? 1 : 2,
+    durationSeconds: durationSeconds as 8 | 15, cast: actualCast, referenceCount: actualCast === 'Solo' ? 1 : actualCast === 'Duo' ? 2 : 3,
     requiredPlan: durationSeconds === 15 ? 'Studio' : 'Starter', isNew: index < 8, isTryFree,
     popularity: 100 - index, tint: { from: `hsl(${hue} 34% 65%)`, to: `hsl(${(hue + 36) % 360} 52% 82%)`, accent: `hsl(${(hue + 338) % 360} 44% 54%)` },
   }
 })
-export function findScene(id: string) { return scenes.find(scene => scene.id === id || scene.slug === id) ?? scenes[0] }
+export function findSceneOrNull(id: string) { return scenes.find(scene => scene.id === id || scene.slug === id) }
+export function findScene(id: string) { return findSceneOrNull(id) ?? scenes[0] }

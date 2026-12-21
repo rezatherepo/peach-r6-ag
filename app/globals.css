@@ -123,7 +123,7 @@ html { scroll-behavior: smooth; }
 }
 body { @apply bg-background text-foreground font-sans antialiased; }
 body.peach-announcement-visible header { top: 44px; }
-body.peach-install-visible { padding-bottom: 7rem; }
+body.peach-install-visible { padding-bottom: 8rem; }
 button, a, summary, select { -webkit-tap-highlight-color: transparent; }
 ::selection { background: color-mix(in srgb, var(--primary) 24%, transparent); color: var(--foreground); }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

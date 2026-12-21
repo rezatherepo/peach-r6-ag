@@ -1,6 +1,6 @@
 import { scenes } from '@/lib/data'
 
-export type Notice = { id: string; type: 'render_ready' | 'refund' | 'peaches_added' | 'plan'; title: string; body: string; createdAt: string; read: boolean }
+export type Notice = { id: string; type: 'render_ready' | 'refund' | 'peaches_added' | 'plan'; title: string; body: string; createdAt: string; read: boolean; href?: string }
 export type PeachesEntry = { id: string; amount: number; label: string; createdAt: string; expiresAt?: string }
 export type UserRole = 'operator' | 'user'
 export type UserState = {
@@ -58,7 +58,7 @@ export const seedUserState: UserState = {
 export const seedRenders: Render[] = [
   { id: 'render-4821', sceneId: scenes[0].id, quality: '720p', status: 'ready', progress: 100, peachesCost: 400, unlocked: false, refunded: false, createdAt: seededAt, kind: 'video', title: scenes[0].title, source: 'scene' },
   { id: 'render-4820', sceneId: scenes[3].id, quality: '720p', status: 'processing', progress: 58, peachesCost: 400, unlocked: false, refunded: false, createdAt: '2026-12-19T10:38:00.000Z', kind: 'video', title: scenes[3].title, source: 'scene' },
-  { id: 'render-4819', sceneId: scenes[5].id, quality: '720p', status: 'failed', progress: 0, peachesCost: 200, unlocked: false, refunded: false, createdAt: '2026-12-19T16:16:00.000Z', kind: 'video', title: scenes[5].title, source: 'scene' },
+  { id: 'render-4819', sceneId: scenes[5].id, quality: '720p', status: 'failed', progress: 0, peachesCost: 200, unlocked: false, refunded: true, createdAt: '2026-12-19T16:16:00.000Z', kind: 'video', title: scenes[5].title, source: 'scene' },
   { id: 'render-4817', sceneId: scenes[6].id, quality: '720p', status: 'blocked', progress: 0, peachesCost: 400, unlocked: false, refunded: false, createdAt: '2026-12-17T16:16:00.000Z', kind: 'video', title: scenes[6].title, source: 'scene' },
   { id: 'render-4818', sceneId: scenes[1].id, quality: '720p', status: 'ready', progress: 100, peachesCost: 200, unlocked: false, refunded: false, createdAt: '2026-12-18T12:00:00.000Z', kind: 'video', title: scenes[1].title, source: 'scene' },
 ]
@@ -90,7 +90,7 @@ function cleanNotice(item: unknown): Notice | null {
   if (typeof item.title !== 'string' || typeof item.body !== 'string') return null
   if (typeof item.createdAt !== 'string' || !item.createdAt) return null
   if (typeof item.read !== 'boolean') return null
-  return { id: item.id, type: item.type as Notice['type'], title: item.title, body: item.body, createdAt: item.createdAt, read: item.read }
+  return { id: item.id, type: item.type as Notice['type'], title: item.title, body: item.body, createdAt: item.createdAt, read: item.read, ...(typeof item.href === 'string' && item.href.trim() ? { href: item.href } : {}) }
 }
 
 function cleanLedgerEntry(item: unknown): PeachesEntry | null {
