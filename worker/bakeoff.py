@@ -69,9 +69,13 @@ def _write_report(out_dir: Path, rows: list[dict[str, Any]]) -> str:
             f"{a['actor_id']}: {a['arcface_mean']}/{a['arcface_p10']}/{a['swap_liveness_drop']}/{a['flicker_mean']}"
             for a in r["metrics"]["actors"]
         )
+        startup_s = f"{r['startup_ms']}" if r.get("startup_ms") is not None else "n/a"
+        total_s = f"{r['total_ms']/1000:.1f}" if r.get("total_ms") is not None else "n/a"
+        disk_s = f"{r['peak_disk_mb']}" if r.get("peak_disk_mb") is not None else "n/a"
+        cost_s = f"${r['cost_usd']:.4f}" if r.get("cost_usd") is not None else "n/a"
         lines.append(
             f"| {r['clip']} | {r['mode']} | {r['variant']} | {r['pixel_boost']} | {r['photos_per_slot']} | "
-            f"{r['startup_ms']} | {r['total_ms']/1000:.1f} | {r['peak_disk_mb']} | ${r['cost_usd']:.4f} | "
+            f"{startup_s} | {total_s} | {disk_s} | {cost_s} | "
             f"{r['metrics']['trio_misrouted_frames']} | {astr} |"
         )
     text = "\n".join(lines) + "\n"
