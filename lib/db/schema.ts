@@ -17,8 +17,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 
-// Mirrors supabase/migrations/0001_init.sql for typed queries.
-// The SQL migration is the source of truth; keep this file in sync with it.
+// Mirrors supabase/migrations/0001_init.sql and subsequent migrations for typed queries.
+// Hand-written SQL migrations are the source of truth; keep this file in sync with them.
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
@@ -175,6 +175,8 @@ export const peachHolds = pgTable(
     renderId: uuid('render_id').notNull().unique(),
     amount: bigint('amount', { mode: 'number' }).notNull(),
     status: text('status').notNull().default('held'),
+    lotAllocations: jsonb('lot_allocations').$type<Array<{ lotId: string; amount: number }>>().notNull().default([]),
+    holdIdempotencyKey: text('hold_idempotency_key').unique(),
     ledgerCaptureId: uuid('ledger_capture_id').references(() => peachLedger.id, { onDelete: 'set null' }),
     ledgerReleaseId: uuid('ledger_release_id').references(() => peachLedger.id, { onDelete: 'set null' }),
     createdAt: createdAt(),

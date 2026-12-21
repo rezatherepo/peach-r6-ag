@@ -256,7 +256,9 @@ export async function deleteMeAccount(params: {
     .eq('user_id', userId)
     .in('status', ['pending', 'active', 'past_due'])
 
-  // 2. Clear lots & holds (peach_lots.ledger_entry_id is ON DELETE RESTRICT) and anonymize ledger labels
+  // 2. Clear lots & holds (peach_lots.ledger_entry_id is ON DELETE RESTRICT).
+  // Scrubbing peach_ledger labels is a pre-cascade no-op under the current schema because
+  // step 5 removes the profile and peach_ledger.user_id is ON DELETE CASCADE (privacy-clean default).
   await admin.from('peach_holds').delete().eq('user_id', userId)
   await admin.from('peach_lots').delete().eq('user_id', userId)
   await admin.from('peach_ledger').update({ label: '[deleted account]', reference_id: null }).eq('user_id', userId)

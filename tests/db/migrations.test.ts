@@ -25,14 +25,19 @@ const SUPABASE_STUBS = `
 `
 
 const migrationSql = readFileSync(fileURLToPath(new URL('../../supabase/migrations/0001_init.sql', import.meta.url)), 'utf8')
+const migration0002Sql = readFileSync(
+  fileURLToPath(new URL('../../supabase/migrations/0002_phase4_and_trio_inputs.sql', import.meta.url)),
+  'utf8',
+)
 
-describe('0001_init.sql + seed on a real Postgres engine (PGLite)', () => {
+describe('0001_init.sql + 0002 + seed on a real Postgres engine (PGLite)', () => {
   let db: PGlite
 
   beforeAll(async () => {
     db = new PGlite()
     await db.exec(SUPABASE_STUBS)
     await db.exec(migrationSql)
+    await db.exec(migration0002Sql)
     await db.exec(buildCatalogSeedSql())
   }, 60000)
 
@@ -147,6 +152,23 @@ describe('0001_init.sql + seed on a real Postgres engine (PGLite)', () => {
     expect(catalogue.rows[0].n).toBe(48)
     await expect(db.query('select count(*) from public.renders')).rejects.toThrow()
     await db.exec('reset role')
+  })
+
+  it('allows 3 render_inputs rows (reference_1..reference_3) for Trio renders after 0002 and rejects reference_4', async () => {
+    const trioRender = await db.query<{ id: string }>(
+      "insert into public.renders (user_id, kind, source, scene_id, quality) values ($1, 'video', 'scene', 'holiday-at-home', '720p') returning id",
+      [ALEX],
+    )
+    const renderId = trioRender.rows[0].id
+    await db.query(
+      "insert into public.render_inputs (render_id, role, photo_id) values ($1, 'reference_1', $2), ($1, 'reference_2', $3), ($1, 'reference_3', $4)",
+      [renderId, '20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000003'],
+    )
+    const count = await db.query<{ n: number }>('select count(*)::int as n from public.render_inputs where render_id = $1', [renderId])
+    expect(count.rows[0].n).toBe(3)
+    await expect(
+      db.query("insert into public.render_inputs (render_id, role) values ($1, 'reference_4')", [renderId]),
+    ).rejects.toThrow()
   })
 
   it('seed covers every catalog category used by the scenes', () => {
