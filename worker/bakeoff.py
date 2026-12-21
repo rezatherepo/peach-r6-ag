@@ -151,13 +151,81 @@ def _evaluate_clip(
     }
 
 
+def _save_side_by_side(before_mp4: Path, after_mp4: Path, out_png: Path, frame_idx: int) -> None:
+    import cv2  # type: ignore
+    import numpy as np  # type: ignore
+
+    cap_b = cv2.VideoCapture(str(before_mp4))
+    cap_a = cv2.VideoCapture(str(after_mp4))
+    try:
+        cap_b.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        cap_a.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        ok_b, fb = cap_b.read()
+        ok_a, fa = cap_a.read()
+        if ok_b and ok_a:
+            if fa.shape != fb.shape:
+                fa = cv2.resize(fa, (fb.shape[1], fb.shape[0]))
+            out_png.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out_png), np.hstack([fb, fa]))
+    finally:
+        cap_b.release()
+        cap_a.release()
+
+
+def _run_smoke(manifest: dict[str, Any], out_dir: Path) -> int:
+    """Phase A: compare (a) mask_first blackout, (b) mask_crop, (c) unmasked_one."""
+    clip = manifest["clips"][0]
+    gpu_hr = float(manifest.get("gpu_hourly_usd", 0.34))
+    meta = json.loads(Path(clip["metadata"]).read_text(encoding="utf-8"))
+    ref_frame = int(meta["actors"][0]["ref_frame"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    rows = []
+    for label, mode in (
+        ("a_blackout", "mask_first"),
+        ("b_crop", "mask_crop"),
+        ("c_unmasked", "unmasked_one"),
+    ):
+        out_mp4 = out_dir / f"smoke_{label}.mp4"
+        res = swap(
+            clip["template"],
+            clip["photos"],
+            clip["metadata"],
+            out_mp4,
+            mode=mode,  # type: ignore[arg-type]
+            variant="hyperswap_1c_256",
+            pixel_boost="512x512",
+        )
+        _save_side_by_side(Path(clip["template"]), out_mp4, out_dir / f"smoke_{label}_sbs.png", ref_frame)
+        metrics = _evaluate_clip(out_mp4, clip["photos"], meta)
+        rows.append(
+            {
+                "variant_label": label,
+                "mode": mode,
+                "startup_ms": res.startup_ms,
+                "per_actor_ms": res.per_actor_ms,
+                "total_ms": res.total_ms,
+                "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
+                "peak_vram_mb": res.peak_vram_mb,
+                "cost_usd": round((res.total_ms / 1000.0) * (gpu_hr / 3600.0), 4),
+                "metrics": metrics,
+            }
+        )
+    (out_dir / "smoke_summary.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(rows, indent=2))
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Run FaceFusion 3.7.1 swap bake-off.")
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--smoke", action="store_true", help="Phase A: run Solo variants a/b/c only")
     args = parser.parse_args(argv)
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    if args.smoke:
+        return _run_smoke(manifest, args.out)
     gpu_hr = float(manifest.get("gpu_hourly_usd", 1.39))
     args.out.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []

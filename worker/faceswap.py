@@ -30,7 +30,7 @@ from typing import Any, Literal, Optional, Sequence, Union
 
 
 PhotoSlot = Union[str, Path, Sequence[Union[str, Path]]]
-SwapMode = Literal["mask_first", "embedding_ref"]
+SwapMode = Literal["mask_first", "mask_crop", "unmasked_one", "embedding_ref"]
 
 DEFAULT_FACEFUSION_DIR = Path(os.environ.get("FACEFUSION_DIR", "/opt/facefusion"))
 DEFAULT_VARIANT = "hyperswap_1c_256"
@@ -51,7 +51,23 @@ class SwapResult:
     per_actor_ms: list[int]
     total_ms: int
     peak_disk_bytes: int
+    peak_vram_mb: int = 0
     commands: list[list[str]] = field(default_factory=list)
+
+
+def _sample_vram_mb() -> int:
+    try:
+        res = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return max(int(line.strip()) for line in res.stdout.strip().splitlines() if line.strip().isdigit())
+    except Exception:
+        pass
+    return 0
 
 
 def _dir_size_bytes(path: Path) -> int:
@@ -171,6 +187,83 @@ def _apply_mask_to_frames(
             cv2.imwrite(str(out_frames_dir / frame_file.name), out)
     finally:
         cap.release()
+
+
+def _extract_crop_box(
+    bbox: Sequence[int], width: int, height: int, crop_scale: float = 2.0
+) -> tuple[int, int, int, int]:
+    """Compute an even-dimension padded crop box around the target actor bbox."""
+    x1, y1, x2, y2 = [float(v) for v in bbox]
+    bw = max(32.0, x2 - x1)
+    bh = max(32.0, y2 - y1)
+    cx = (x1 + x2) * 0.5
+    cy = (y1 + y2) * 0.5
+    cw = min(float(width), max(256.0, bw * crop_scale))
+    ch = min(float(height), max(256.0, bh * crop_scale))
+    cx1 = int(round(max(0.0, min(width - cw, cx - cw * 0.5)))) & ~1
+    cy1 = int(round(max(0.0, min(height - ch, cy - ch * 0.5)))) & ~1
+    cx2 = min(width, cx1 + (int(round(cw)) & ~1))
+    cy2 = min(height, cy1 + (int(round(ch)) & ~1))
+    return cx1, cy1, cx2, cy2
+
+
+def _write_cropped_frames(
+    src_frames_dir: Path, crop_box: tuple[int, int, int, int], out_frames_dir: Path
+) -> None:
+    """Variant b: crop around target actor bbox without blacking out context."""
+    import cv2  # type: ignore
+
+    x1, y1, x2, y2 = crop_box
+    out_frames_dir.mkdir(parents=True, exist_ok=True)
+    for frame_file in sorted(src_frames_dir.glob("*.png")):
+        frame = cv2.imread(str(frame_file))
+        if frame is None:
+            continue
+        cv2.imwrite(str(out_frames_dir / frame_file.name), frame[y1:y2, x1:x2])
+
+
+def _paste_cropped_swap(
+    base_frames_dir: Path,
+    swapped_video_path: Path,
+    crop_box: tuple[int, int, int, int],
+    feather_px: int = 24,
+) -> None:
+    """Feather-paste swapped crop back onto the lossless base stack in-place."""
+    import cv2  # type: ignore
+    import numpy as np  # type: ignore
+
+    x1, y1, x2, y2 = crop_box
+    cw, ch = x2 - x1, y2 - y1
+    mask = np.ones((ch, cw), dtype=np.float32)
+    f = max(2, min(feather_px, cw // 6, ch // 6))
+    for i in range(f):
+        w = (i + 1) / f
+        mask[i, :] = np.minimum(mask[i, :], w)
+        mask[ch - 1 - i, :] = np.minimum(mask[ch - 1 - i, :], w)
+        mask[:, i] = np.minimum(mask[:, i], w)
+        mask[:, cw - 1 - i] = np.minimum(mask[:, cw - 1 - i], w)
+    alpha = mask[..., None]
+
+    cap_sw = cv2.VideoCapture(str(swapped_video_path))
+    if not cap_sw.isOpened():
+        raise RuntimeError(f"Failed to open cropped swap output: {swapped_video_path}")
+    try:
+        for frame_file in sorted(base_frames_dir.glob("*.png")):
+            ok, sw_frame = cap_sw.read()
+            if not ok:
+                break
+            base = cv2.imread(str(frame_file))
+            if base is None:
+                continue
+            if sw_frame.shape[:2] != (ch, cw):
+                sw_frame = cv2.resize(sw_frame, (cw, ch))
+            roi = base[y1:y2, x1:x2].astype(np.float32)
+            base[y1:y2, x1:x2] = np.clip(
+                sw_frame.astype(np.float32) * alpha + roi * (1.0 - alpha), 0, 255
+            ).astype(np.uint8)
+            cv2.imwrite(str(frame_file), base)
+    finally:
+        cap_sw.release()
 
 
 def _composite_masked_swap(
@@ -342,7 +435,14 @@ def swap(
     commands: list[list[str]] = []
     per_actor_ms: list[int] = []
     peak_disk = 0
+    peak_vram = _sample_vram_mb()
     chosen_variant = variant or actors[0].get("best_hyperswap_variant", DEFAULT_VARIANT)
+
+    # Deterministic composite order: ascending z_order (background -> foreground)
+    ordered_pairs = sorted(
+        list(enumerate(source_photos)),
+        key=lambda pair: int(actors[pair[0]].get("z_order", pair[0])),
+    )
 
     try:
         startup_ms = adapter.measure_cold_startup_ms()
@@ -351,7 +451,7 @@ def swap(
         peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
 
         if mode == "mask_first":
-            for idx, slot in enumerate(source_photos):
+            for idx, slot in ordered_pairs:
                 actor = actors[idx]
                 src_list = _normalize_photo_slot(slot)
                 mask_rel = actor.get("mask_video_path")
@@ -385,6 +485,7 @@ def swap(
                 elapsed = adapter.run(cmd)
                 per_actor_ms.append(elapsed)
                 peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
+                peak_vram = max(peak_vram, _sample_vram_mb())
 
                 _composite_masked_swap(base_frames, actor_video_out, mask_path)
                 shutil.rmtree(actor_frames, ignore_errors=True)
@@ -392,13 +493,66 @@ def swap(
                 actor_video_out.unlink(missing_ok=True)
 
             _encode_png_sequence(base_frames, tpl, out_path, fps)
+        elif mode == "mask_crop":
+            w = int(meta.get("width", 1920))
+            h = int(meta.get("height", 1080))
+            for idx, slot in ordered_pairs:
+                actor = actors[idx]
+                src_list = _normalize_photo_slot(slot)
+                crop_box = _extract_crop_box(actor["bbox"], w, h, crop_scale=2.0)
+                actor_frames = work_dir / f"actor_{idx + 1}_crop"
+                actor_video_in = work_dir / f"actor_{idx + 1}_crop_in.mp4"
+                actor_video_out = work_dir / f"actor_{idx + 1}_crop_out.mp4"
+                _write_cropped_frames(base_frames, crop_box, actor_frames)
+                _encode_png_sequence(actor_frames, tpl, actor_video_in, fps)
+
+                actor_variant = variant or actor.get("best_hyperswap_variant", DEFAULT_VARIANT)
+                cmd = adapter.build_headless_cmd(
+                    source_paths=src_list,
+                    target_path=actor_video_in,
+                    output_path=actor_video_out,
+                    variant=actor_variant,
+                    pixel_boost=pixel_boost,
+                    selector_mode="one",
+                    tracker_score=tracker_score,
+                )
+                commands.append(cmd)
+                elapsed = adapter.run(cmd)
+                per_actor_ms.append(elapsed)
+                peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
+                peak_vram = max(peak_vram, _sample_vram_mb())
+
+                _paste_cropped_swap(base_frames, actor_video_out, crop_box)
+                shutil.rmtree(actor_frames, ignore_errors=True)
+                actor_video_in.unlink(missing_ok=True)
+                actor_video_out.unlink(missing_ok=True)
+
+            _encode_png_sequence(base_frames, tpl, out_path, fps)
+        elif mode == "unmasked_one":
+            if len(source_photos) != 1:
+                raise ValueError("unmasked_one supports Solo (1 photo slot) only.")
+            src_list = _normalize_photo_slot(source_photos[0])
+            cmd = adapter.build_headless_cmd(
+                source_paths=src_list,
+                target_path=tpl,
+                output_path=out_path,
+                variant=chosen_variant,
+                pixel_boost=pixel_boost,
+                selector_mode="one",
+                tracker_score=tracker_score,
+            )
+            commands.append(cmd)
+            elapsed = adapter.run(cmd)
+            per_actor_ms.append(elapsed)
+            peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
+            peak_vram = max(peak_vram, _sample_vram_mb())
         else:
             # embedding_ref fallback: distinct output_path per pass (avoids FF 3.7.1 concat bug!)
             current_target = tpl
-            for idx, slot in enumerate(source_photos):
+            for step_i, (idx, slot) in enumerate(ordered_pairs):
                 actor = actors[idx]
                 src_list = _normalize_photo_slot(slot)
-                pass_out = work_dir / f"pass_{idx + 1}.mp4" if idx < len(source_photos) - 1 else out_path
+                pass_out = work_dir / f"pass_{step_i + 1}.mp4" if step_i < len(ordered_pairs) - 1 else out_path
                 actor_variant = variant or actor.get("best_hyperswap_variant", DEFAULT_VARIANT)
                 dist = ref_distance if ref_distance is not None else float(actor.get("ref_face_distance", 0.3))
                 cmd = adapter.build_headless_cmd(
@@ -418,6 +572,7 @@ def swap(
                 elapsed = adapter.run(cmd)
                 per_actor_ms.append(elapsed)
                 peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
+                peak_vram = max(peak_vram, _sample_vram_mb())
                 current_target = pass_out
 
         total_ms = int((time.perf_counter() - t_total) * 1000)
@@ -431,6 +586,7 @@ def swap(
             per_actor_ms=per_actor_ms,
             total_ms=total_ms,
             peak_disk_bytes=peak_disk,
+            peak_vram_mb=peak_vram,
             commands=commands,
         )
     finally:

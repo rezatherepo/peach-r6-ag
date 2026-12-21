@@ -40,6 +40,7 @@ MIN_SEPARATION_IOU = 0.05
 SAMPLE_EVERY_N_FRAMES = 4
 DEFAULT_REF_FACE_DISTANCE = 0.3
 DEFAULT_HYPERSWAP_VARIANT = "hyperswap_1c_256"
+DEFAULT_MASK_SCALE = 1.75  # 1.5-2.0x bbox so FaceFusion detector/landmarker never clips
 
 
 @dataclass
@@ -80,6 +81,8 @@ class ActorSlot:
     best_hyperswap_variant: str = DEFAULT_HYPERSWAP_VARIANT
     ref_face_distance: float = DEFAULT_REF_FACE_DISTANCE
     mask_video_path: Optional[str] = None
+    mask_scale: float = DEFAULT_MASK_SCALE
+    z_order: int = 0  # ascending composite order: higher renders on top on overlap
     embedding_norm: list[float] = field(default_factory=list)
 
 
@@ -327,11 +330,13 @@ def _emit_actor_mask_video(
     fps: float,
     frame_count: int,
     track: list[Detection],
-    pad_ratio: float = 0.45,
+    mask_scale: float = DEFAULT_MASK_SCALE,
 ) -> None:
     """Write a soft white-on-black grayscale mask video for one actor track.
 
-    For production templates with heavy overlap, swap this bbox ellipse mask
+    `mask_scale` sets total ellipse diameter relative to the face bbox (1.75x
+    default, inside the 1.5-2.0x band required so FaceFusion's detector and
+    landmarker do not clip on masked frames). For heavy Trio overlap, replace
     with a SAM2 segmentation mask video of identical dimensions/frame count.
     """
     import cv2  # type: ignore
@@ -349,10 +354,10 @@ def _emit_actor_mask_video(
                 bh = y2 - y1
                 cx = int(round((x1 + x2) * 0.5))
                 cy = int(round((y1 + y2) * 0.5))
-                rx = max(16, int(round(bw * (0.5 + pad_ratio))))
-                ry = max(16, int(round(bh * (0.5 + pad_ratio))))
+                rx = max(24, int(round(bw * 0.5 * mask_scale)))
+                ry = max(24, int(round(bh * 0.5 * mask_scale)))
                 cv2.ellipse(mask, (cx, cy), (rx, ry), 0, 0, 360, 255, -1)
-                ksize = max(3, (min(rx, ry) // 3) | 1)
+                ksize = max(5, (min(rx, ry) // 3) | 1)
                 mask = cv2.GaussianBlur(mask, (ksize, ksize), 0)
             cv2.imwrite(str(tmp_dir / f"{idx:06d}.png"), mask)
 
@@ -445,9 +450,15 @@ def author_template(
                 best_hyperswap_variant=DEFAULT_HYPERSWAP_VARIANT,
                 ref_face_distance=DEFAULT_REF_FACE_DISTANCE,
                 mask_video_path=mask_rel,
+                mask_scale=DEFAULT_MASK_SCALE,
+                z_order=0,
                 embedding_norm=_norm_vec(best.embedding) if best.embedding else [],
             )
         )
+
+    # Deterministic composite order: smaller/background faces first, larger/foreground faces last
+    for z, actor in enumerate(sorted(actors, key=lambda a: a.face_size_px)):
+        actor.z_order = z
 
     meta = TemplateMetadata(
         template_path=str(video_path),
