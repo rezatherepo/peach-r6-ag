@@ -6,26 +6,26 @@
       "force_rate": 0,
       "custom_width": 0,
       "custom_height": 0,
-      "frame_load_cap": 0,
-      "skip_first_frames": 0,
+      "frame_load_cap": "{{chunk_frames}}",
+      "skip_first_frames": "{{skip_first_frames}}",
       "select_every_nth": 1
     },
-    "_meta": { "title": "Source video clip" }
+    "_meta": { "title": "Source video clip (chunked <=24 frames per pass to avoid CUDA OOM)" }
   },
   "2": {
     "class_type": "UpscaleModelLoader",
     "inputs": { "model_name": "{{model_upscale}}" },
-    "_meta": { "title": "Real-ESRGAN x2" }
+    "_meta": { "title": "Real-ESRGAN x4plus" }
   },
   "3": {
     "class_type": "ImageUpscaleWithModel",
     "inputs": { "upscale_model": ["2", 0], "image": ["1", 0] },
-    "_meta": { "title": "Model upscale" }
+    "_meta": { "title": "Model upscale (chunked batch)" }
   },
   "4": {
     "class_type": "ImageScale",
     "inputs": { "image": ["3", 0], "upscale_method": "lanczos", "width": "{{width}}", "height": "{{height}}", "crop": "disabled" },
-    "_meta": { "title": "Resize to clean-tier target" }
+    "_meta": { "title": "Resize to clean-tier target (1080x1920 / 1920x1080)" }
   },
   "5": {
     "class_type": "VHS_VideoCombine",
@@ -35,9 +35,11 @@
       "loop_count": 0,
       "filename_prefix": "{{output_prefix}}",
       "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 19,
       "pingpong": false,
       "save_output": true
     },
-    "_meta": { "title": "Save upscaled MP4" }
+    "_meta": { "title": "Save upscaled H.264 yuv420p MP4 chunk" }
   }
 }

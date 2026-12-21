@@ -14,6 +14,11 @@
     "inputs": { "provider": "CPU" },
     "_meta": { "title": "Face analysis" }
   },
+  "12": {
+    "class_type": "ControlNetLoader",
+    "inputs": { "control_net_name": "{{model_instantid_controlnet}}" },
+    "_meta": { "title": "InstantID ControlNet" }
+  },
   "4": {
     "class_type": "LoadImage",
     "inputs": { "image": "{{input_image}}" },
@@ -32,17 +37,18 @@
   "7": {
     "class_type": "ApplyInstantID",
     "inputs": {
-      "face_analysis": ["3", 0],
+      "instantid": ["2", 0],
+      "insightface": ["3", 0],
+      "control_net": ["12", 0],
       "image": ["4", 0],
       "model": ["1", 0],
       "positive": ["5", 0],
       "negative": ["6", 0],
-      "instantid": ["2", 0],
       "weight": "{{identity_weight}}",
       "start_at": 0.0,
       "end_at": 1.0
     },
-    "_meta": { "title": "Inject identity" }
+    "_meta": { "title": "Inject identity (cubiq/ComfyUI_InstantID schema)" }
   },
   "8": {
     "class_type": "EmptyLatentImage",

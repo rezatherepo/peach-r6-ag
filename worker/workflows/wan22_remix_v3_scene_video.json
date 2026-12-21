@@ -52,7 +52,27 @@
   "52": {
     "class_type": "LoadImage",
     "inputs": { "image": "{{input_image}}" },
-    "_meta": { "title": "Identity photo" }
+    "_meta": { "title": "Identity photo 1 (reference_1)" }
+  },
+  "61": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "{{ref_image_2}}" },
+    "_meta": { "title": "Identity photo 2 (reference_2, Duo/Trio)" }
+  },
+  "62": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "{{ref_image_3}}" },
+    "_meta": { "title": "Identity photo 3 (reference_3, Trio)" }
+  },
+  "63": {
+    "class_type": "ImageBatch",
+    "inputs": { "image1": ["52", 0], "image2": ["61", 0] },
+    "_meta": { "title": "Batch reference_1 + reference_2" }
+  },
+  "64": {
+    "class_type": "ImageBatch",
+    "inputs": { "image1": ["63", 0], "image2": ["62", 0] },
+    "_meta": { "title": "Batch reference_1..3 for Solo/Duo/Trio swap" }
   },
   "53": {
     "class_type": "WanImageToVideo",
@@ -109,26 +129,26 @@
   "13": {
     "class_type": "VAEDecode",
     "inputs": { "samples": ["60", 0], "vae": ["11", 0] },
-    "_meta": { "title": "Decode frames" }
+    "_meta": { "title": "Decode frames (orchestrator splits >32 frames into chunked passes on 24GB GPUs)" }
   },
   "20": {
     "class_type": "ReActorFaceSwap",
     "inputs": {
       "enabled": true,
       "input_image": ["13", 0],
-      "source_image": ["52", 0],
+      "source_image": ["64", 0],
       "swap_model": "{{reactor_swap_model}}",
       "facedetection": "retinaface_resnet50",
-      "face_restore_model": "codeformer.pth",
+      "face_restore_model": "{{reactor_restore_model}}",
       "face_restore_visibility": 1.0,
       "codeformer_weight": 0.5,
       "detect_gender_input": "no",
       "detect_gender_source": "no",
-      "input_faces_index": "0",
-      "source_faces_index": "0",
+      "input_faces_index": "{{reactor_input_faces_index}}",
+      "source_faces_index": "{{reactor_source_faces_index}}",
       "console_log_level": 1
     },
-    "_meta": { "title": "Identity swap (ReActor)" }
+    "_meta": { "title": "Identity swap (ReActor Solo/Duo/Trio; face_chunk_frames<=32 on 24GB VRAM)" }
   },
   "14": {
     "class_type": "CreateVideo",

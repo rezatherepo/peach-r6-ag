@@ -34,12 +34,30 @@ export function wanFrames(durationSeconds: number, fps: number = WAN_FPS): numbe
   return 4 * k + 1
 }
 
-const SHORT_SIDE: Record<ProviderQuality, number> = { '480p': 480, '720p': 720, '1080p': 1080 }
+const DIFFUSION_DIMENSIONS: Record<ProviderQuality, { short: number; long: number }> = {
+  '480p': { short: 480, long: 848 },
+  '720p': { short: 720, long: 1280 },
+  '1080p': { short: 1088, long: 1920 },
+}
 
-/** 9:16 portrait or 16:9 landscape output at the requested quality tier (even pixel sizes). */
+const DELIVERY_DIMENSIONS: Record<ProviderQuality, { short: number; long: number }> = {
+  '480p': { short: 480, long: 854 },
+  '720p': { short: 720, long: 1280 },
+  '1080p': { short: 1080, long: 1920 },
+}
+
+/**
+ * Wan 2.2 diffusion dimensions (strictly divisible by 16 for VAE + patch stride):
+ * 480p -> 480x848, 720p -> 720x1280, 1080p latent -> 1088x1920 (portrait; swapped for landscape).
+ */
 export function resolveDimensions(quality: ProviderQuality, orientation: Orientation): { width: number; height: number } {
-  const short = SHORT_SIDE[quality]
-  const long = Math.round((short * 16) / 9 / 2) * 2
+  const { short, long } = DIFFUSION_DIMENSIONS[quality]
+  return orientation === 'portrait' ? { width: short, height: long } : { width: long, height: short }
+}
+
+/** Final delivered container dimensions (mod-2 standard 9:16 / 16:9, e.g. 1080x1920 for 1080p clean output). */
+export function resolveDeliveryDimensions(quality: ProviderQuality, orientation: Orientation): { width: number; height: number } {
+  const { short, long } = DELIVERY_DIMENSIONS[quality]
   return orientation === 'portrait' ? { width: short, height: long } : { width: long, height: short }
 }
 
@@ -72,7 +90,9 @@ export const workerConfigSchema = z.object({
   shift: z.number().min(0).max(20).optional(),
   split_step: z.number().int().min(1).max(49).optional(),
   identity_weight: z.number().min(0).max(2).optional(),
-  interp_multiplier: z.number().min(1).max(4).optional(),
+  interp_multiplier: z.number().int().min(2).max(4).optional(),
+  chunk_frames: z.number().int().min(1).max(256).optional(),
+  skip_first_frames: z.number().int().min(0).optional(),
 })
 
 export const workerOutputTargetSchema = z.object({

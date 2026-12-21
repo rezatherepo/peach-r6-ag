@@ -60,7 +60,9 @@
       "vae": ["5", 0],
       "clip_vision_output": ["10", 0],
       "reference_image": ["7", 0],
-      "video": ["8", 0],
+      "pose_video": ["8", 0],
+      "face_video": ["8", 0],
+      "background_video": ["8", 0],
       "width": "{{width}}",
       "height": "{{height}}",
       "length": "{{frames}}",
@@ -68,7 +70,7 @@
       "continue_motion_max_frames": 5,
       "video_frame_offset": 0
     },
-    "_meta": { "title": "Animate conditioning" }
+    "_meta": { "title": "Animate conditioning (upstream pose_video/face_video/background_video sockets)" }
   },
   "11": {
     "class_type": "KSampler",

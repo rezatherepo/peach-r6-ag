@@ -2,6 +2,7 @@
 peach_volume:
   base_path: /runpod-volume/models
   checkpoints: checkpoints
+  controlnet: controlnet
   diffusion_models: diffusion_models
   text_encoders: text_encoders
   vae: vae
