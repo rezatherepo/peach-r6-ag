@@ -25,6 +25,7 @@ Never commit `.env.local` (already ignored by `.gitignore`).
 2. **Email 6-Digit OTP** (**Authentication → Providers → Email** & **Email Templates**):
    - Keep Email provider enabled and confirm **Email OTP length** is `6`.
    - In **Magic Link** (and **Confirm signup**), include `{{ .Token }}` prominently in the body so users receive a 6-digit verification code rather than a magic-link-only email.
+   - Raise **Authentication → Rate Limits → Emails per hour** (the built-in SMTP default is only a couple of emails per hour; our smoke run hit `over_email_send_rate_limit` after three sends), or attach custom SMTP (Resend) before launch.
 3. **Google OAuth** (**Authentication → Providers → Google**):
    - Create a Web Application OAuth client in Google Cloud Console with **Authorized redirect URI**: `https://<ref>.supabase.co/auth/v1/callback`.
    - Configure the OAuth consent screen (`email`, `profile`, `openid` scopes; add test users while in Testing mode).
