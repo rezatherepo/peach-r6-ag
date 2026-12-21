@@ -27,6 +27,14 @@
 
 ## Build progress
 
+### 2026-12-21 — Migration 0002 + Phase 4 Ledger & Pricing + Phase 5 Catalog/Flags/Events (Track A)
+
+- Landed offline backend Track A slices with PGLite + mocked unit tests; **live Track B verification remains pending `.env.local` credentials** (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`):
+  - `supabase/migrations/0002_phase4_and_trio_inputs.sql` (`reference_3` Trio constraint on `render_inputs`, hold `lot_allocations` + `hold_idempotency_key` on `peach_holds`, refund lot source types, explicit ledger cascade retention note) + `docs/adr/0009-ledger-holds.md`.
+  - Phase 4 Track A: `lib/server/ledger.ts`, `lib/server/catalog.ts`, `lib/server/peaches-api.ts`, `lib/supabase/api-auth.ts`, `lib/pricing.ts` (`hasPhoto` `+30`), `/api/quote`, `/api/me/peaches`, `/api/flash`, `/api/flash/claim`, `/api/referral`, `/api/admin/users/[id]/peaches`, `/api/admin/renders/[id]/refund` (all DB routes return `503` in demo mode; verified via PGLite concurrency/FIFO/expiry/reconciliation & quote-matrix tests).
+  - Phase 5 Track A: `lib/scenes-query.ts`, `lib/server/catalog-api.ts`, `STUDIO_EVENTS`, `/api/scenes`, `/api/scenes/[slug]`, `/api/flags`, `/api/events`, seed-parity test (`48` scenes & category counts vs `lib/db/seed.ts`).
+  - Env contract parity (`66` vars in `.env.example`, `lib/env.ts`, `Appendix A`, `tests/env-contract.test.ts`) + checklist honesty fixes.
+
 ### 2026-12-20 — Phase 0 + Phase 1 (schema) landed
 
 | Item | Status | Evidence |
@@ -68,7 +76,11 @@
 | Phase 8 prep: ComfyUI API-format workflow templates + `manifest.json` | done | `worker/workflows/*.json`, `worker/manifest.json` |
 | Phase 8 prep: RunPod serverless handler, Dockerfile, requirements, model paths | done | `worker/handler.py`, `worker/Dockerfile`, `worker/requirements.txt`, `worker/extra_model_paths.yaml`, `worker/README.md` |
 | Phase 8 prep: contract tests (workflow JSON, placeholder parity, zod input, routing, frame math) | done | `tests/providers/contract.test.ts` |
-| Validate workflow node class names + model filenames on a real ComfyUI boot | **pending** | needs RunPod endpoint + network volume (Phase 8.3) |## 0. Where The Project Stands Today
+| Validate workflow node class names + model filenames on a real ComfyUI boot | **pending** | needs RunPod endpoint + network volume (Phase 8.3) |
+
+---
+
+## 0. Where The Project Stands Today
 
 ### 0.1 What is mocked right now → what must become real
 
@@ -204,19 +216,19 @@
 **Goal:** a repo that can safely grow a backend: strict types, tests, CI, env contract and the UI audit fixes folded in.
 
 - [x] Create a clean Git repository from `peach-r6-ag/` (not `peach-studio/`), `.gitignore` already covers `.next`, `node_modules`, `.shots` (verify; add `.env*.local`, `*.tsbuildinfo`)
-- [x] Pick one package manager: `package.json` declares `pnpm@12.3.4` but `package-lock.json` + `node_modules` came from `npm` — standardise (recommend **pnpm**, delete `package-lock.json`) and commit the lockfile
+- [x] Pick one package manager: standardise on **npm** (`"packageManager": "npm@11.21.3"` in `package.json`, `package-lock.json` committed, `.gitlab-ci.yml` runs `npm ci`)
 - [x] `next.config.mjs`: remove `typescript.ignoreBuildErrors: true`; fix every type error it was hiding
-- [x] Add scripts: `typecheck` (`tsc --noEmit`), `lint` (ESLint `next/core-web-vitals` + `@typescript-eslint`), `test` (Vitest), `test:e2e` (Playwright), `db:generate`, `db:migrate`, `db:seed`
-- [x] Add `.env.example` (see Appendix A) and validate env at boot with `zod` (`lib/env.ts`) so a missing key fails at deploy, not at runtime
+- [ ] Add scripts: `typecheck` (`tsc --noEmit`), `lint` (ESLint `next/core-web-vitals` + `@typescript-eslint`), `test` (Vitest), `test:e2e` (Playwright), `db:generate`, `db:migrate`, `db:seed` — *Phase 15 (`typecheck`, `lint`, `test`, `db:generate`, `db:migrate`, `db:seed` present; `test:e2e` deferred to Phase 15)*
+- [x] Add `.env.example` (see Appendix A) and validate env at boot with `zod` (`lib/env.ts`, parity-tested in `tests/env-contract.test.ts`)
 - [x] Add `docs/adr/0001-...` for each decision in §2 (one file per decision)
-- [x] CI pipeline (GitLab `.gitlab-ci.yml` — repo is `confirmx-group/peach-studio`): install → typecheck → lint → unit test → build → e2e (on MR/preview)
+- [ ] CI pipeline (GitLab `.gitlab-ci.yml` — repo is `confirmx-group/peach-studio`): install → typecheck → lint → unit test → build → e2e (on MR/preview) — *Phase 15 (`npm ci`, `typecheck`, `lint`, `test`, `build` green; `e2e` job deferred to Phase 15)*
 - [ ] Branches: `main` protected, MR required, preview deploy per MR
 - [ ] Error monitoring skeleton: `@sentry/nextjs` initialised for web (worker added in Phase 14)
 - [x] Resolve the UI/UX audit before backend wiring (or in a parallel branch): `UI-UX-AUDIT.md` Top 5 — token pass from `PALETTES.md`, signed-in/out gating, duplicate mobile nav, `/admin` removed from customer footer, `render-4819` refund copy, `blocked` status view on `/jobs/[id]`, slider tick math
-- [x] Update `README.md`: setup, env, scripts, architecture link, remove "Frontend-only / demo" framing
+- [x] Update `README.md`: setup, env, scripts, architecture link, demo credentials moved under `Demo mode (no Supabase env)` heading
 - [ ] Optional but recommended: `knip` or `ts-prune` to remove dead exports before adding more code
 
-**DoD:** fresh clone → `pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build` passes; CI green; no `ignoreBuildErrors`; no `any` introduced.
+**DoD:** fresh clone → `npm ci && npm run typecheck && npm run lint && npm test && npm run build` passes; CI green; no `ignoreBuildErrors`; no `any` introduced.
 
 ---
 
@@ -301,8 +313,8 @@
 
 ### 1.5 Seed & fixtures
 
-- [x] `supabase/seed.sql` / `db:seed` script: 48 scenes from `lib/data.ts` (same ids/slugs), Alex profile, 1,260 Peaches ledger, 5 renders (ready/processing/failed/blocked), 3 saved photos, 3 notifications, 3 referrals, flash campaign
-- [x] Mark seed data with a `seeded` flag or separate staging-only script so prod never gets demo rows
+- [x] `supabase/seed.sql` / `db:seed` script: 48 scenes from `lib/data.ts` (same ids/slugs), Alex profile, 1,260 Peaches ledger, 5 renders (ready/processing/failed/blocked), 3 saved photos, 3 notifications, 3 referrals, flash campaign *(live `db:seed` run pending Supabase credentials)*
+- [x] Mark seed data with a separate staging-only `--demo` script flag (`lib/db/seed.ts` `buildDemoSeedSql` + `scripts/seed.ts`) so prod never gets demo rows *(script split used instead of DB `seeded` column)*
 - [ ] Deterministic fixture user for Playwright (`alex@example.com`) created via Supabase admin API
 
 **DoD:** `supabase db reset` + `db:seed` yields the same demo state the prototype shows; RLS tests prove user A cannot read user B's render/photo/ledger; index and constraint list present; ER diagram (`docs/db-schema.md` or dbdiagram export) committed.
@@ -317,18 +329,18 @@
 
 - [ ] Supabase Auth settings: email OTP (6-digit code, not magic-link-only) + Google OAuth provider (consent screen, redirect URLs for local/staging/prod) — *pending dashboard credentials (`NEXT_PUBLIC_SUPABASE_*`)*
 - [ ] Telegram Login Widget: bot created via BotFather, `/setdomain`, verify HMAC, link to `telegram_user_id`; `/start <link-token>` deep link flow to connect from `/account` — *server HMAC/link routes verified (`lib/telegram-auth.ts`, `app/api/auth/telegram/*`, `app/api/telegram/webhook/route.ts`, `tests/auth/telegram-auth.test.ts`); pending BotFather token & `/setdomain`*
-- [x] Replace `app/[auth]/page.tsx`: real `signInWithOtp`, `verifyOtp`, `signInWithOAuth('google')`, Telegram widget; remove `123456`; keep 6-box OTP UI (add paste support — audit item); resend cooldown from Supabase rate limits (`app/[auth]/page.tsx`, `app/api/auth/otp/{send,verify}/route.ts`, `app/api/auth/oauth/google/route.ts`, `app/auth/callback/route.ts`, `lib/supabase/mode.ts`, `tests/auth/auth-routes.test.ts`; demo fallback preserved when Supabase env unset)
-- [x] `signup` flow: name/email/password → OTP → profile; "One free 8-second preview included" copy stays truthful (`free_trial_used` default false) (`app/[auth]/page.tsx`, `app/api/auth/otp/{send,verify}/route.ts`, `lib/server/me-service.ts`)
-- [x] Middleware (`middleware.ts` using `@supabase/ssr`): refresh session cookie; protect `/library`, `/account`, `/peaches`, `/notifications`, `/jobs/*`, `/create/*`, `/invite`, `/admin`; redirect to `/signin?next=…` preserving path (`middleware.ts`, `lib/supabase/middleware-auth.ts`, `tests/auth/middleware.test.ts`)
-- [x] `/admin`: requires `role in (operator, admin)`; 403 page otherwise; admin APIs double-check role server-side (`middleware.ts`, `app/forbidden/page.tsx`, `app/admin/page.tsx`, `tests/auth/middleware.test.ts`; Phase 12 admin mutation APIs pending)
-- [x] Sign-out: server `signOut()`, clear cookies, redirect `/`; sign out of all devices option in account (`app/api/auth/signout/route.ts`, `lib/user-context.tsx`, `components/peach-ui.tsx`, `app/account/page.tsx`)
-- [x] Age confirmation: `AgeGate` writes `age_confirmed_at` to profile when signed in (and keeps local fallback for signed-out browsing); signup requires 18+ checkbox; store `terms_version`/`privacy_version` accepted (`components/peach-ui.tsx`, `app/[auth]/page.tsx`, `lib/user-context.tsx`, `lib/legal.ts`, `app/api/auth/otp/verify/route.ts`, `app/api/me/route.ts`)
-- [x] Profile API: `GET/PATCH /api/me` (display name, locale, notification prefs), `GET /api/me/export` (JSON of profile, ledger, renders metadata, photos) (`app/api/me/route.ts`, `app/api/me/export/route.ts`, `lib/server/me-schema.ts`, `lib/server/me-service.ts`, `tests/auth/me-api.test.ts`)
-- [ ] Account deletion: `DELETE /api/me` → cancel Telegram Stars subscription / stop auto-renew (or immediately per policy), purge R2 objects (photos + outputs), cascade DB rows, anonymise ledger, send confirmation email — *DB cascade, stop auto-renew, ledger anonymisation & auth deletion implemented (`app/api/me/route.ts`, `lib/server/me-service.ts`, `tests/auth/me-api.test.ts`); R2 purge deferred to Phase 3 & email to Phase 10*
-- [x] Telegram connect/disconnect, notification preferences persisted in `profiles.notification_prefs` (`app/api/auth/telegram/link/route.ts`, `app/api/telegram/webhook/route.ts`, `app/api/me/route.ts`, `app/account/page.tsx`, `tests/auth/telegram-auth.test.ts`)
+- [x] Replace `app/[auth]/page.tsx`: real `signInWithOtp`, `verifyOtp`, `signInWithOAuth('google')`, Telegram widget; remove `123456`; keep 6-box OTP UI (add paste support — audit item); resend cooldown from Supabase rate limits *(Track A - live Track B pending: `app/[auth]/page.tsx`, `app/api/auth/**`, `tests/auth/auth-routes.test.ts`)*
+- [x] `signup` flow: name/email/password → OTP → profile; "One free 8-second preview included" copy stays truthful (`free_trial_used` default false) *(Track A - live Track B pending: `lib/server/me-service.ts`)*
+- [x] Middleware (`middleware.ts` using `@supabase/ssr`): refresh session cookie; protect `/library`, `/account`, `/peaches`, `/notifications`, `/jobs/*`, `/create/*`, `/invite`, `/admin`; redirect to `/signin?next=…` preserving path *(Track A - live Track B pending: `middleware.ts`, `lib/supabase/middleware-auth.ts`, `tests/auth/middleware.test.ts`)*
+- [x] `/admin`: requires `role in (operator, admin)`; 403 page otherwise; admin APIs double-check role server-side *(Track A - live Track B pending: `middleware.ts`, `app/forbidden/page.tsx`, Phase 4 `/api/admin/{users/[id]/peaches,renders/[id]/refund}`; Phase 12 console APIs pending)*
+- [x] Sign-out: server `signOut()`, clear cookies, redirect `/`; sign out of all devices option in account *(Track A - live Track B pending: `app/api/auth/signout/route.ts`, `lib/user-context.tsx`, `app/account/page.tsx`)*
+- [x] Age confirmation: `AgeGate` writes `age_confirmed_at` to profile when signed in (and keeps local fallback for signed-out browsing); signup requires 18+ checkbox; store `terms_version`/`privacy_version` accepted *(Track A - live Track B pending)*
+- [x] Profile API: `GET/PATCH /api/me` (display name, locale, notification prefs), `GET /api/me/export` (JSON of profile, ledger, renders metadata, photos) *(Track A - live Track B pending: `tests/auth/me-api.test.ts`)*
+- [ ] Account deletion: `DELETE /api/me` → cancel Telegram Stars subscription / stop auto-renew (or immediately per policy), purge R2 objects (photos + outputs), cascade DB rows + `peach_ledger` (`ON DELETE CASCADE`, privacy-clean default), send confirmation email — *DB cascade, stop auto-renew & auth deletion implemented (`app/api/me/route.ts`, `lib/server/me-service.ts`, `0002_phase4_and_trio_inputs.sql`); R2 purge deferred to Phase 3 & email to Phase 10; live Track B pending*
+- [x] Telegram connect/disconnect, notification preferences persisted in `profiles.notification_prefs` *(Track A - live Track B pending: `tests/auth/telegram-auth.test.ts`)*
 - [ ] Auth emails: OTP code template, welcome email (Resend or Supabase SMTP) — SPF/DKIM/DMARC configured (Phase 16) — *pending Supabase / Resend dashboard setup*
-- [x] Session-aware header (`Navbar`): signed-out shows Sign in / Get started; signed-in shows Peaches, plan, menu; "Operator console" link only for operator/admin and removed from customer footer (`components/peach-ui.tsx`, `lib/user-context.tsx`)
-- [x] Rate limiting on auth endpoints (Supabase built-in + edge middleware for OTP resend) (`lib/server/rate-limit.ts`, `app/api/auth/otp/send/route.ts`, `tests/auth/mode-and-rate-limit.test.ts`)
+- [x] Session-aware header (`Navbar`): signed-out shows Sign in / Get started; signed-in shows Peaches, plan, menu; "Operator console" link only for operator/admin and removed from customer footer *(Track A verified in demo/unit tests; live Track B pending)*
+- [x] Rate limiting on auth endpoints (Supabase built-in + edge middleware for OTP resend) *(Track A - live Track B pending: `lib/server/rate-limit.ts`, `tests/auth/mode-and-rate-limit.test.ts`)*
 - [ ] E2E: signup → OTP (test mailbox/inbox) → profile created → protected route reachable; signed-out redirected — *Track A unit tests pass (`tests/auth/*`, 73/73 Vitest); live Supabase E2E pending Track B `.env.local` credentials*
 
 **DoD:** a brand-new user can sign up with Google and with email OTP, stays signed in across refresh, sees their own empty library (no Alex seed leaking), cannot open `/admin`, and can delete their account with all R2 objects gone.
@@ -378,46 +390,46 @@
 
 ### 4.1 Ledger behaviour
 
-- [ ] One service module `lib/server/ledger.ts` with a single Postgres transaction per operation (use `SELECT … FOR UPDATE` on `peach_balances` or a per-user advisory lock)
-- [ ] Credit operations: `grantAllowance`, `grantPurchase`, `grantFlash`, `grantReferral`, `grantAdmin` → insert `peach_ledger` (+) + create `peach_lots` with `expires_at`
-- [ ] Spend operations: `holdForRender(userId, renderId, amount)` → create hold + reserve from lots FIFO without writing the final ledger row yet (or write a `pending` ledger row and flip it) — pick one representation and document it
-- [ ] `captureHold(renderId)` → convert hold to `render_spend` ledger entry; `releaseHold(renderId, reason)` → `render_refund` ledger entry when the hold had already been captured, or just release reserved lots if still held
-- [ ] `spendInstant(userId, amount, type, ref)` for clean unlock and photo mode
-- [ ] Expiry: `expireLots()` cron (hourly) → for each lot `expires_at < now()` with remaining > 0: write `expiry` ledger row (−remaining), zero lot
-- [ ] `peach_ledger` `balance_after` computed inside the same transaction; `peach_balances` updated atomically
-- [ ] `assertNoNegativeBalance` guard; `idempotency_key` unique per operation (`render:{id}:hold`, `render:{id}:capture`, `order:{providerPaymentId}`, `flash:{campaignId}:{userId}`, `refund:{renderId}`)
-- [ ] Reconciliation script: `sum(ledger.amount) == balance`, `sum(open lots) == balance`, no hold stuck > 24 h → cron + admin alert
-- [ ] Insufficient funds → typed error `INSUFFICIENT_PEACHES` with `{required, available}`; UI shows "Add Peaches" CTA (never a generic toast)
+- [ ] One service module `lib/server/ledger.ts` with a single Postgres transaction per operation (use `SELECT … FOR UPDATE` on `peach_balances` or a per-user advisory lock) *(Track A done — `lib/server/ledger.ts`, `tests/ledger/ledger.test.ts`; live Track B pending)*
+- [ ] Credit operations: `grantAllowance`, `grantPurchase`, `grantFlash`, `grantReferral`, `grantAdmin` → insert `peach_ledger` (+) + create `peach_lots` with `expires_at` *(Track A done — `lib/server/ledger.ts`, `tests/ledger/ledger.test.ts`; live Track B pending)*
+- [ ] Spend operations: `holdForRender(userId, renderId, amount)` → create hold + reserve from lots FIFO without writing the final ledger row yet (reserve `lot_allocations` on `peach_holds`; documented in `docs/adr/0009-ledger-holds.md`) *(Track A done — `lib/server/ledger.ts`, `docs/adr/0009-ledger-holds.md`; live Track B pending)*
+- [ ] `captureHold(renderId)` → convert hold to `render_spend` ledger entry; `releaseHold(renderId, reason)` → `render_refund` ledger entry when the hold had already been captured, or just release reserved lots if still held *(Track A done — `lib/server/ledger.ts`, `tests/ledger/ledger.test.ts`; live Track B pending)*
+- [ ] `spendInstant(userId, amount, type, ref)` for clean unlock and photo mode *(Track A done — `lib/server/ledger.ts`, `tests/ledger/ledger.test.ts`; live Track B pending)*
+- [ ] Expiry: `expireLots()` cron (hourly) → for each lot `expires_at < now()` with remaining > 0: write `expiry` ledger row (−remaining), zero lot *(Track A done — `expireLots()` in `lib/server/ledger.ts` & tested; worker cron wiring in Phase 7)*
+- [ ] `peach_ledger` `balance_after` computed inside the same transaction; `peach_balances` updated atomically *(Track A done — `lib/server/ledger.ts`; live Track B pending)*
+- [ ] `assertNoNegativeBalance` guard; `idempotency_key` unique per operation (`render:{id}:hold`, `render:{id}:capture`, `order:{providerPaymentId}`, `flash:{campaignId}:{userId}`, `refund:{renderId}`) *(Track A done — `lib/server/ledger.ts`, `tests/ledger/ledger.test.ts`; live Track B pending)*
+- [ ] Reconciliation script: `sum(ledger.amount) == balance`, `sum(open lots) == balance`, no hold stuck > 24 h → cron + admin alert *(Track A done — `reconcile()` in `lib/server/ledger.ts` & tested; cron wiring Phase 14)*
+- [ ] Insufficient funds → typed error `INSUFFICIENT_PEACHES` with `{required, available}`; UI shows "Add Peaches" CTA (never a generic toast) *(Track A done — `InsufficientPeachesError` in `lib/server/ledger.ts`; Phase 11 UI wiring pending)*
 
 ### 4.2 Monthly allowance & expiry policy
 
-- [ ] Plan allowance grant on `invoice.paid` (and on first subscription creation): Starter 1,200 · Studio 6,000 · Pro 12,000; lot expires at `current_period_end` (or 30 days) — decide & document: does unused allowance roll over? (recommend: no, matches "monthly allowance" copy)
+- [ ] Plan allowance grant on `invoice.paid` (and on first subscription creation): Starter 1,200 · Studio 6,000 · Pro 12,000; lot expires at `current_period_end` (or 30 days) — decide & document: does unused allowance roll over? (no rollover, `ADR 0007`) *(Phase 6 webhook triggers `grantAllowance`)*
 - [ ] Plan change: upgrade → pay difference via a new Stars/crypto invoice, grant full/difference allowance immediately; downgrade → apply when the paid period ends
-- [ ] `expiresAt` on flash bonus = claim time + 7 days (`flash_campaigns.expires_in_days`), shown in the ledger row
-- [ ] Peaches-spend order: soonest-expiring lot first, then never-expiring purchased Peaches (document in `docs/adr`)
-- [ ] `GET /api/me/peaches` → `{balance, allowance, usedThisCycle, cycleStart, cycleEnd, lots, ledger}` — replaces the client-side `usedThisMonth` computation in `app/peaches/page.tsx`
+- [ ] `expiresAt` on flash bonus = claim time + 7 days (`flash_campaigns.expires_in_days`), shown in the ledger row *(Track A done — `claimFlashBonus` in `lib/server/peaches-api.ts`; live Track B pending)*
+- [ ] Peaches-spend order: soonest-expiring lot first, then never-expiring purchased Peaches (document in `docs/adr`) *(Track A done — `ADR 0007` + `docs/adr/0009-ledger-holds.md` + `tests/ledger/ledger.test.ts`)*
+- [ ] `GET /api/me/peaches` → `{balance, allowance, usedThisCycle, cycleStart, cycleEnd, lots, ledger}` — replaces the client-side `usedThisMonth` computation in `app/peaches/page.tsx` *(Track A done — `app/api/me/peaches/route.ts`, `tests/ledger/peaches-api.test.ts`; live Track B pending)*
 
 ### 4.3 Pricing engine (server source of truth)
 
-- [ ] Extract pricing rules into `lib/pricing.ts` as pure functions usable on client **and** server; unit-test every branch: scene `8s=200`, `15s=400`; `1080p = ×2`; clean unlock `8s=200`, `15s=400`; freeform video per second `480p=12`, `720p=25`, `1080p=50`; reference video `min(5, sec) × 110`; photo kind `1080p=60` else `30`; `+30` when a photo is attached to a freeform video; Starter lock: `1080p` or video `> 8s`
-- [ ] `POST /api/quote` `{source, sceneId?, durationSeconds?, quality, kind, refVideoSeconds?, hasPhoto?}` → `{peachesCost, cleanUnlockCost, locked, lockReason, trialAvailable, canAfford}`; client uses it for display, server re-computes on create and ignores any client-sent amount
-- [ ] Plans/packs/price table from config (cents): Starter 999 / Studio 2999 / Pro 4999 monthly + annual equivalents; packs 500/499, 1200/999, 3000/2499 — single module `lib/server/catalog.ts` shared by Stars/crypto invoicing and UI
+- [ ] Extract pricing rules into `lib/pricing.ts` as pure functions usable on client **and** server; unit-test every branch: scene `8s=200`, `15s=400`; `1080p = ×2`; clean unlock `8s=200`, `15s=400`; freeform video per second `480p=12`, `720p=25`, `1080p=50`; reference video `min(5, sec) × 110`; photo kind `1080p=60` else `30`; `+30` when a photo is attached to a freeform video; Starter lock: `1080p` or video `> 8s` *(Track A done — `lib/pricing.ts`, `tests/pricing.test.ts`)*
+- [ ] `POST /api/quote` `{source, sceneId?, durationSeconds?, quality, kind, refVideoSeconds?, hasPhoto?}` → `{peachesCost, cleanUnlockCost, locked, lockReason, trialAvailable, canAfford}`; client uses it for display, server re-computes on create and ignores any client-sent amount *(Track A done — `app/api/quote/route.ts`, `tests/ledger/peaches-api.test.ts`; live Track B pending)*
+- [ ] Plans/packs/price table from config (cents): Starter 999 / Studio 2999 / Pro 4999 monthly + annual equivalents; packs 500/499, 1200/999, 3000/2499 — single module `lib/server/catalog.ts` shared by Stars/crypto invoicing and UI *(Track A done — `lib/server/catalog.ts`, `tests/ledger/ledger.test.ts`)*
 - [ ] Prices versioned: `renders.peaches_cost` stores what was actually charged even if rules change later
 - [ ] Free trial: `free_trial_used` flipped atomically with render creation (`UPDATE … WHERE free_trial_used = false RETURNING`), only for `is_try_free` scenes, 720p, 8 s, video
 
 ### 4.4 Flash bonus & referrals (server)
 
-- [ ] `POST /api/flash/claim` → validates campaign window, `active`, one per user, inserts `flash_claims` + `flash_bonus` lot with 7-day expiry, returns new balance
-- [ ] `GET /api/flash` → `{active, claimed, endsAt, amount}` — countdown comes from server `ends_at`, no more localStorage timer
-- [ ] Referral: `GET /api/referral` → code (e.g. `ALEX100`-style, unique, generated once), invite list with real statuses (`invited`, `joined`, `first_render_done`, `rewarded`), counts
+- [ ] `POST /api/flash/claim` → validates campaign window, `active`, one per user, inserts `flash_claims` + `flash_bonus` lot with 7-day expiry, returns new balance *(Track A done — `app/api/flash/claim/route.ts`, `tests/ledger/peaches-api.test.ts`; live Track B pending)*
+- [ ] `GET /api/flash` → `{active, claimed, endsAt, amount}` — countdown comes from server `ends_at`, no more localStorage timer *(Track A done — `app/api/flash/route.ts`, `tests/ledger/peaches-api.test.ts`; live Track B pending)*
+- [ ] Referral: `GET /api/referral` → code (e.g. `ALEX100`-style, unique, generated once), invite list with real statuses (`invited`, `joined`, `first_render_done`, `rewarded`), counts *(Track A done — `app/api/referral/route.ts`, `tests/ledger/peaches-api.test.ts`; live Track B pending)*
 - [ ] Signup with `?ref=CODE` or `/invite/[code]` → creates `referrals` row (`joined`)
 - [ ] On invitee's **first render ready**: grant 100 Peaches to inviter + 100 to invitee (lots, `referral_bonus`), mark `rewarded`; idempotent; notify both
 - [ ] Anti-abuse: same email domain / device fingerprint / self-referral limits (document policy)
 
 ### 4.5 Admin
 
-- [ ] `POST /api/admin/users/:id/peaches` (`amount`, `label`, `type: admin_grant|admin_refund`) → ledger row + audit log
-- [ ] `POST /api/admin/renders/:id/refund` → only for `failed` & `!peaches_refunded`; releases/captures per rules; sets `peaches_refunded = true`; ledger + audit + notification + email
+- [ ] `POST /api/admin/users/:id/peaches` (`amount`, `label`, `type: admin_grant|admin_refund`) → ledger row + audit log *(Track A done — `app/api/admin/users/[id]/peaches/route.ts`, `tests/ledger/peaches-api.test.ts`; live Track B pending)*
+- [ ] `POST /api/admin/renders/:id/refund` → only for `failed` & `!peaches_refunded`; releases/captures per rules; sets `peaches_refunded = true`; ledger + audit + notification + email *(Track A done — `app/api/admin/renders/[id]/refund/route.ts`, `tests/ledger/peaches-api.test.ts`; Resend email dispatch deferred to Phase 10)*
 
 **DoD:** a render started with 1,260 Peaches immediately shows 860 balance and one open hold; when it fails the hold is released and ledger shows the refund; balance never goes negative under a 50-concurrent-request test; expired flash lot drops out after `expires_at`; quote endpoint matches `lib/pricing.ts` for all combinations.
 
@@ -427,9 +439,9 @@
 
 **Goal:** the 48 scenes (and future ones) live in Postgres with real media and versioned generation recipes.
 
-- [ ] Migrate `lib/data.ts` scenes to DB seed (ids/slugs identical so existing links work)
-- [ ] `GET /api/scenes?category=&length=&cast=&sort=&includedForPlan=&limit=&cursor=` (or server component reading DB directly) → published scenes with `durationSeconds`, `cast`, `referenceCount`, `requiredPlan`, `isNew`, `isTryFree`, `popularity`, `categories`, `posterUrl`, `previewUrl`
-- [ ] `GET /api/scenes/:slug` → scene + active `scene_versions` capability info + related scenes
+- [ ] Migrate `lib/data.ts` scenes to DB seed (ids/slugs identical so existing links work) *(Track A done — `lib/db/seed.ts`, `tests/catalog/seed-parity.test.ts`; live `db:seed` pending Track B)*
+- [ ] `GET /api/scenes?category=&length=&cast=&sort=&includedForPlan=&limit=&cursor=` (or server component reading DB directly) → published scenes with `durationSeconds`, `cast`, `referenceCount`, `requiredPlan`, `isNew`, `isTryFree`, `popularity`, `categories`, `posterUrl`, `previewUrl` *(Track A done — `lib/scenes-query.ts`, `lib/server/catalog-api.ts`, `app/api/scenes/route.ts`, `tests/catalog/scenes-api.test.ts`; live Track B pending)*
+- [ ] `GET /api/scenes/:slug` → scene + active `scene_versions` capability info + related scenes *(Track A done — `app/api/scenes/[slug]/route.ts`, `tests/catalog/scenes-api.test.ts`; live Track B pending)*
 - [ ] Replace `findScene(id)` usages (`app/scenes/[slug]`, `app/create/[sceneId]`, `app/jobs/[id]`, `app/library`, `app/admin`, `app/page.tsx`) with DB fetches; keep a tiny pure helper for pricing/profile filters
 - [ ] Real preview media per scene: 3–5 s looping silent preview clip + poster (R2 public CDN); `VideoPlaceholder` retired or kept only as loading skeleton
 - [ ] Home filters: keep client-side filtering over the 48-item payload OR move to query params — pick one (recommend query params + RSC for shareable URLs)
@@ -907,24 +919,22 @@
 
 ```bash
 # App
-NEXT_PUBLIC_APP_URL=https://peach.studio
-NODE_ENV=production
+NEXT_PUBLIC_APP_URL=http://localhost:3110
 
 # Supabase
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=            # server + worker only, never NEXT_PUBLIC_
-DATABASE_URL=                         # Postgres connection string for Drizzle/worker
-SUPABASE_DB_URL=                      # direct/migration connection
+SUPABASE_SERVICE_ROLE_KEY=            # server only, never NEXT_PUBLIC_
+DATABASE_URL=                         # Postgres connection string (Drizzle / worker / scripts)
 
 # Cloudflare R2
 R2_ACCOUNT_ID=
 R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=
-R2_BUCKET_UPLOADS=peach-uploads-prod
-R2_BUCKET_RENDERS=peach-renders-prod
-R2_BUCKET_SCENES=peach-scenes-public-prod
-R2_PUBLIC_SCENES_URL=https://cdn.peach.studio/scenes
+R2_BUCKET_UPLOADS=peach-uploads-dev
+R2_BUCKET_RENDERS=peach-renders-dev
+R2_BUCKET_SCENES=peach-scenes-public-dev
+R2_PUBLIC_SCENES_URL=
 R2_SIGNED_URL_TTL_SECONDS=900
 
 # Payments — Telegram Stars (in-Telegram, XTR)
@@ -941,17 +951,13 @@ STARS_PRICE_STUDIO_MONTHLY=
 STARS_PRICE_PRO_MONTHLY=
 # Withdrawal is manual via Fragment (TON); no API key required
 
-# Payments — Crypto (NOWPayments primary; pick one backup)
+# Payments — Crypto: NOWPayments derived-address (non-custodial) mode
 NOWPAYMENTS_API_KEY=
 NOWPAYMENTS_IPN_SECRET=
 NOWPAYMENTS_API_URL=https://api.nowpayments.io/v1
-CRYPTOMUS_MERCHANT_UUID=
-CRYPTOMUS_API_KEY=
-BTCPAY_URL=
-BTCPAY_STORE_ID=
-BTCPAY_API_KEY=
-BTCPAY_WEBHOOK_SECRET=
-CRYPTO_USD_RATES_URL=            # optional reference for USD display
+CRYPTO_PAYOUT_ADDRESS_USDT_TRC20=
+CRYPTO_PAYOUT_ADDRESS_USDC_ERC20=
+CRYPTO_PAYOUT_ADDRESS_ETH=
 
 # Email (Resend)
 RESEND_API_KEY=
@@ -960,14 +966,13 @@ EMAIL_REPLY_TO=support@peach.studio
 # Supabase Auth SMTP can point at Resend SMTP instead of RESEND_API_KEY in auth
 
 # Telegram Login Widget — same bot token as Payments above
-# (TELEGRAM_BOT_TOKEN / TELEGRAM_BOT_USERNAME / TELEGRAM_WEBHOOK_SECRET defined under Payments — Telegram Stars)
 # After linking, store per-user telegram_user_id in profiles
 
 # Google OAuth (configured in Supabase dashboard; listed for reference)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 
-# Providers — RunPod (primary)
+# Providers — RunPod Serverless (primary: Wan 2.2 Remix v3 / ComfyUI)
 RUNPOD_API_KEY=
 RUNPOD_ENDPOINT_SCENE=
 RUNPOD_ENDPOINT_FREEFORM=
@@ -979,7 +984,6 @@ RUNPOD_WEBHOOK_SECRET=
 SPICYAPI_KEY=
 FAL_KEY=
 REPLICATE_API_TOKEN=
-# RunPod GPU notes (Dec 2026 Serverless): RTX 4090 (24 GB) ≈ $1.34/hr · 48 GB tier (L40S / RTX 6000 Ada / L40) ≈ $1.89/hr · H100 SXM ≈ $5.89/hr
 
 # Worker
 WORKER_CONCURRENCY=2
@@ -989,8 +993,13 @@ PIPELINE_MOCK=false
 PIPELINE_MOCK_MS=10000
 FFMPEG_PATH=ffmpeg
 FFPROBE_PATH=ffprobe
+COMFY_URL=http://127.0.0.1:8188
+COMFY_TIMEOUT_SECONDS=1200
+COMFY_POLL_INTERVAL_SECONDS=2
+COMFY_INPUT_SUBFOLDER=peach
+PEACH_HTTP_TIMEOUT_SECONDS=300
 
-# Moderation
+# Moderation & media limits
 MODERATION_NSFW_THRESHOLD_PASS=0.35
 MODERATION_NSFW_THRESHOLD_REVIEW=0.65
 IDENTITY_SIMILARITY_MIN=0.55
@@ -999,7 +1008,7 @@ PHOTO_MAX_BYTES=15728640
 REFVIDEO_MAX_SECONDS=5
 REFVIDEO_MAX_BYTES=52428800
 
-# Analytics
+# Analytics & errors
 NEXT_PUBLIC_POSTHOG_KEY=
 NEXT_PUBLIC_POSTHOG_HOST=
 SENTRY_DSN=

@@ -68,8 +68,10 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
 - [ ] Phase 10–12 — notifications, frontend integration, admin & analytics
 - [ ] Phase 13–17 — security, observability, testing, deployment, launch
 
-## Prototype notes (until Phase 11)
+## Demo mode (no Supabase env)
 
-- A demo user "Alex" starts on Starter with 1,260 Peaches; sign-in code `123456`; "Reset demo data" is in the avatar menu.
-- The try-free scene is **Soft focus** (`/create/soft-focus`).
-- Age confirmation, welcome tour, install prompt and announcement dismissal live in `localStorage`.
+When `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are unset, the app boots in browser-only demo mode so reviewers can exercise the UI without live keys:
+
+- A demo profile ("Alex") starts on Starter with 1,260 Peaches; demo OTP code `123456` works on `/signin` and "Reset demo data" appears in the avatar menu.
+- In real Supabase mode, `123456` is rejected, protected routes require cookie sessions via `middleware.ts`, and APIs backed by Postgres/R2 return `503` if run without credentials.
+- The try-free scene is **Soft focus** (`/create/soft-focus`). Age confirmation, welcome tour, install banner and announcement dismissal stay client-side in `localStorage`.

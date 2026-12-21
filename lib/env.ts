@@ -8,6 +8,7 @@ const publicSchema = z.object({
   NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: z.string().optional(),
   NEXT_PUBLIC_POSTHOG_KEY: z.string().optional(),
   NEXT_PUBLIC_POSTHOG_HOST: z.string().optional(),
+  NEXT_PUBLIC_SENTRY_DSN: z.string().optional(),
 })
 
 export const publicEnv = publicSchema.parse({
@@ -17,6 +18,7 @@ export const publicEnv = publicSchema.parse({
   NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME,
   NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
   NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+  NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,
 })
 
 // Server-only values. Everything is optional so the app builds before every
@@ -35,7 +37,14 @@ const serverSchema = z.object({
   R2_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().positive().default(900),
 
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+  TELEGRAM_BOT_USERNAME: z.string().optional(),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
+  STARS_PRICE_PACK_500: z.coerce.number().int().positive().optional(),
+  STARS_PRICE_PACK_1200: z.coerce.number().int().positive().optional(),
+  STARS_PRICE_PACK_3000: z.coerce.number().int().positive().optional(),
+  STARS_PRICE_STARTER_MONTHLY: z.coerce.number().int().positive().optional(),
+  STARS_PRICE_STUDIO_MONTHLY: z.coerce.number().int().positive().optional(),
+  STARS_PRICE_PRO_MONTHLY: z.coerce.number().int().positive().optional(),
 
   NOWPAYMENTS_API_KEY: z.string().optional(),
   NOWPAYMENTS_IPN_SECRET: z.string().optional(),
@@ -46,15 +55,50 @@ const serverSchema = z.object({
 
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
+  EMAIL_REPLY_TO: z.string().optional(),
+
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
 
   RUNPOD_API_KEY: z.string().optional(),
+  RUNPOD_ENDPOINT_SCENE: z.string().optional(),
+  RUNPOD_ENDPOINT_FREEFORM: z.string().optional(),
+  RUNPOD_ENDPOINT_REFVIDEO: z.string().optional(),
+  RUNPOD_ENDPOINT_PHOTO: z.string().optional(),
   RUNPOD_WEBHOOK_SECRET: z.string().optional(),
+
+  SPICYAPI_KEY: z.string().optional(),
+  FAL_KEY: z.string().optional(),
+  REPLICATE_API_TOKEN: z.string().optional(),
+
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
   WORKER_HEARTBEAT_SECONDS: z.coerce.number().int().positive().default(30),
   RENDER_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(900),
   PIPELINE_MOCK: z.enum(['true', 'false']).default('false'),
   PIPELINE_MOCK_MS: z.coerce.number().int().nonnegative().default(10000),
+  FFMPEG_PATH: z.string().optional(),
+  FFPROBE_PATH: z.string().optional(),
+  COMFY_URL: z.string().optional(),
+  COMFY_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(1200),
+  COMFY_POLL_INTERVAL_SECONDS: z.coerce.number().positive().default(2),
+  COMFY_INPUT_SUBFOLDER: z.string().optional(),
+  PEACH_HTTP_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(300),
+
+  MODERATION_NSFW_THRESHOLD_PASS: z.coerce.number().min(0).max(1).default(0.35),
+  MODERATION_NSFW_THRESHOLD_REVIEW: z.coerce.number().min(0).max(1).default(0.65),
+  IDENTITY_SIMILARITY_MIN: z.coerce.number().min(0).max(1).default(0.55),
+  FACE_MIN_PIXELS: z.coerce.number().int().positive().default(160),
+  PHOTO_MAX_BYTES: z.coerce.number().int().positive().default(15728640),
+  REFVIDEO_MAX_SECONDS: z.coerce.number().positive().default(5),
+  REFVIDEO_MAX_BYTES: z.coerce.number().int().positive().default(52428800),
+
+  SENTRY_DSN: z.string().optional(),
 })
+
+export const ENV_SCHEMA_KEYS = [
+  ...Object.keys(publicSchema.shape),
+  ...Object.keys(serverSchema.shape),
+] as const
 
 export type ServerEnv = z.infer<typeof serverSchema>
 
