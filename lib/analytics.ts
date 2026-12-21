@@ -1,4 +1,23 @@
-export type StudioEvent = 'age_confirmed' | 'signup' | 'signin' | 'scene_viewed' | 'create_started' | 'free_preview_started' | 'render_started' | 'render_completed' | 'unlock_clicked' | 'upgrade_clicked' | 'checkout_completed' | 'freeform_used' | 'photo_mode_used' | 'invite_copied' | 'report_submitted' | 'flash_bonus_claimed'
+export const STUDIO_EVENTS = [
+  'age_confirmed',
+  'signup',
+  'signin',
+  'scene_viewed',
+  'create_started',
+  'free_preview_started',
+  'render_started',
+  'render_completed',
+  'unlock_clicked',
+  'upgrade_clicked',
+  'checkout_completed',
+  'freeform_used',
+  'photo_mode_used',
+  'invite_copied',
+  'report_submitted',
+  'flash_bonus_claimed',
+] as const
+
+export type StudioEvent = (typeof STUDIO_EVENTS)[number]
 
 type AnalyticsEvent = { event: StudioEvent; props?: Record<string, string | number | boolean | null>; time: string }
 const STORAGE_KEY = 'peach-studio-analytics-v1'
