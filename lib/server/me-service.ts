@@ -1,5 +1,6 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import type { Notice, PeachesEntry } from '@/lib/storage-sanitize'
+import { getR2Storage, isR2Configured, userRendersPrefix, userUploadsPrefix, type R2Storage } from '@/lib/storage/r2'
 import {
   buildProfileUpdate,
   cleanNotificationPrefs,
@@ -246,6 +247,7 @@ export async function deleteMeAccount(params: {
   supabase: SupabaseClient
   admin: SupabaseClient
   userId: string
+  r2?: R2Storage
 }) {
   const { supabase, admin, userId } = params
 
@@ -286,12 +288,22 @@ export async function deleteMeAccount(params: {
     return { status: 500 as const, error: 'Unable to delete account' }
   }
 
-  // 6. Revoke global session cookies cleanly (ignore errors after user deletion)
+  // 6. Purge user-owned R2 objects (uploads + renders) when R2 storage is configured
+  let r2PurgeDeferred = true
+  if (params.r2 || isR2Configured()) {
+    const r2 = params.r2 ?? getR2Storage()
+    await Promise.all([
+      r2.deletePrefix({ bucket: 'uploads', prefix: userUploadsPrefix(userId) }),
+      r2.deletePrefix({ bucket: 'renders', prefix: userRendersPrefix(userId) }),
+    ])
+    r2PurgeDeferred = false
+  }
+
+  // 7. Revoke global session cookies cleanly (ignore errors after user deletion)
   await supabase.auth.signOut({ scope: 'global' }).catch(() => undefined)
 
-  // R2 media purge is scheduled/implemented in Phase 3 (lib/storage/r2.ts).
   return {
     status: 200 as const,
-    r2PurgeDeferred: true as const,
+    r2PurgeDeferred,
   }
 }

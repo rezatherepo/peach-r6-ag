@@ -30,3 +30,7 @@ next-env.d.ts
 
 # audit artefacts (large screenshots)
 .shots/
+
+# downloaded local model weights (never commit large binaries)
+.cache/
+models/

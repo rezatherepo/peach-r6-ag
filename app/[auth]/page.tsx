@@ -443,11 +443,11 @@ export default function AuthPage() {
           )}
           <p className="mt-7 text-center text-xs leading-5 text-muted-foreground">
             {t("By continuing you confirm you're 18 or older.")}{' '}
-            <Link className="inline-flex min-h-11 items-center px-1 underline" href="/terms">
+            <Link className="inline-flex min-h-11 min-w-11 items-center justify-center px-1 underline" href="/terms">
               {t('Terms')}
             </Link>{' '}
             ·{' '}
-            <Link className="inline-flex min-h-11 items-center px-1 underline" href="/privacy">
+            <Link className="inline-flex min-h-11 min-w-11 items-center justify-center px-1 underline" href="/privacy">
               {t('Privacy')}
             </Link>
           </p>

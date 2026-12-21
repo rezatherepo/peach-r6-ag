@@ -27,6 +27,14 @@
 
 ## Build progress
 
+### 2026-12-21 — Phase 2 Track B (Live Supabase) + Phase 8 Workflow Repairs + Phase 3 Storage & Photo Pipeline (Live R2)
+
+- **Phase 2 Track B (live Supabase `txqqjfndmknzypltzsss.supabase.co`, `682674c`):** pushed `0001_init.sql` + `0002_phase4_and_trio_inputs.sql` via `scripts/db-push.ts` (`31` public tables, `0` without RLS, `on_auth_user_created` trigger, `36` RLS policies), seeded catalog (`13` categories, `48` scenes, `89` links, `6` flags), and passed `.qa/track-b-smoke.js` (`19/19 PASS`, `.qa/logs/18-track-b-smoke.log`). Owner runbook added at `docs/setup/supabase.md`.
+- **Phase 8 offline de-risk (`bff5d57`):** repaired all upstream node/model/dimension bugs documented in `docs/plan/QUALITY-BAR.md` §5 (`WanAnimateToVideo` sockets, `ApplyInstantID` `insightface` + `ControlNetLoader`, `ReActorFaceSwap` `codeformer-v0.1.0.pth` + Trio `ref_image_2`/`ref_image_3`, `RIFE VFI` integer multiplier + `force_rate: 0`, `upscale_real_esrgan` chunking + `pix_fmt`/`crf` + GitHub Releases URL, `resolveDimensions` strictly `mod 16` + `resolveDeliveryDimensions`). Enforced in `tests/providers/contract.test.ts` (`21/21 PASS`).
+- **Phase 3 Track A + Live R2 (`peach-uploads-dev`, `peach-renders-dev`, `peach-scenes-public-dev`):**
+  - Built `lib/storage/r2.ts` (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`), `lib/server/photo-process.ts` (`sharp` EXIF-strip/sRGB/resize/WebP/256px thumb, OpenCV Zoo YuNet MIT face rules + typed `model_unavailable`, `ffprobe` ref-video check), `scripts/download-models.ts`, `lib/server/photos-api.ts`, and all 8 photo/ref-video API routes (`app/api/photos/**`, `app/api/uploads/ref-video/**`), wired live R2 purge into `DELETE /api/me` (`r2PurgeDeferred: false`), and replaced the fake sample photo Blob in `components/photo-picker.tsx` with `public/samples/sample-portrait.jpg`.
+  - Offline tests: `tests/storage/r2.test.ts`, `tests/storage/photo-process.test.ts`, `tests/storage/photos-api.test.ts`. Live R2 + API smoke: `.qa/track-b-r2-smoke.js` (`16/16 PASS`, `.qa/logs/19-track-b-r2-smoke.log`).
+
 ### 2026-12-21 — Migration 0002 + Phase 4 Ledger & Pricing + Phase 5 Catalog/Flags/Events (Track A)
 
 - Landed offline backend Track A slices with PGLite + mocked unit tests; **live Track B verification remains pending `.env.local` credentials** (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`):
@@ -336,7 +344,7 @@
 - [x] Sign-out: server `signOut()`, clear cookies, redirect `/`; sign out of all devices option in account *(Verified live Track B: local & global sign-out clear cookies & revoke session, `.qa/logs/18-track-b-smoke.log`)*
 - [x] Age confirmation: `AgeGate` writes `age_confirmed_at` to profile when signed in (and keeps local fallback for signed-out browsing); signup requires 18+ checkbox; store `terms_version`/`privacy_version` accepted *(Verified live Track B + unit tests)*
 - [x] Profile API: `GET/PATCH /api/me` (display name, locale, notification prefs), `GET /api/me/export` (JSON of profile, ledger, renders metadata, photos) *(Verified live Track B: `PATCH` ignores `role`/`plan`/`peaches`, 400 on bad locale, JSON attachment download, `.qa/logs/18-track-b-smoke.log`)*
-- [ ] Account deletion: `DELETE /api/me` → cancel Telegram Stars subscription / stop auto-renew (or immediately per policy), purge R2 objects (photos + outputs), cascade DB rows + `peach_ledger` (`ON DELETE CASCADE`, privacy-clean default), send confirmation email — *DB cascade & auth deletion verified live (`.qa/logs/18-track-b-smoke.log`, `r2PurgeDeferred: true`); R2 purge wired in Phase 3 & email in Phase 10*
+- [ ] Account deletion: `DELETE /api/me` → cancel Telegram Stars subscription / stop auto-renew (or immediately per policy), purge R2 objects (photos + outputs), cascade DB rows + `peach_ledger` (`ON DELETE CASCADE`, privacy-clean default), send confirmation email — *DB cascade, auth deletion, and live R2 prefix purge verified (`.qa/logs/19-track-b-r2-smoke.log`, `r2PurgeDeferred: false`); confirmation email in Phase 10*
 - [x] Telegram connect/disconnect, notification preferences persisted in `profiles.notification_prefs` *(Track A unit tests + live `/api/me` prefs verified; manual BotFather `/start` pending)*
 - [ ] Auth emails: OTP code template, welcome email (Resend or Supabase SMTP) — SPF/DKIM/DMARC configured (Phase 16) — *pending Resend custom domain setup*
 - [x] Session-aware header (`Navbar`): signed-out shows Sign in / Get started; signed-in shows Peaches, plan, menu; "Operator console" link only for operator/admin and removed from customer footer *(Verified live Track B: `.qa/phase-2/library-empty.png`)*
@@ -353,28 +361,28 @@
 
 ### 3.1 R2 setup
 
-- [ ] Buckets (private): `peach-uploads-{env}`, `peach-renders-{env}`, `peach-scenes-public-{env}`
-- [ ] Key layout: `uploads/{userId}/{photoId}/original.{ext}`, `uploads/{userId}/{photoId}/processed.webp`, `.../thumb.webp`, `uploads/{userId}/{refVideoId}/ref.mp4`; `renders/{userId}/{renderId}/clean_1080.mp4`, `preview_720.mp4`, `poster.webp`; `scenes/{sceneId}/v{n}/preview.mp4`, `poster.webp`, `source.mp4`
-- [ ] R2 CORS for direct browser PUT from localhost/staging/prod origins; lifecycle rule to abort incomplete multipart uploads after 1 day
-- [ ] `lib/storage/r2.ts`: `createPresignedPutUrl`, `createPresignedGetUrl` (TTL 10–15 min), `head`, `delete`, `copy`; server-only
-- [ ] Signed URLs scoped to owner: `GET /api/photos/:id/url`, `GET /api/renders/:id/url?kind=preview|clean|poster|download` checks ownership before signing
+- [x] Buckets (private): `peach-uploads-{env}`, `peach-renders-{env}`, `peach-scenes-public-{env}` *(Dev buckets provisioned live on Cloudflare R2 and verified in `.qa/logs/19-track-b-r2-smoke.log`)*
+- [x] Key layout: `uploads/{userId}/{photoId}/original.{ext}`, `uploads/{userId}/{photoId}/processed.webp`, `.../thumb.webp`, `uploads/{userId}/{refVideoId}/ref.mp4`; `renders/{userId}/{renderId}/clean_1080.mp4`, `preview_720.mp4`, `poster.webp`; `scenes/{sceneId}/v{n}/preview.mp4`, `poster.webp`, `source.mp4` *(Helpers in `lib/storage/r2.ts`, tested in `tests/storage/r2.test.ts` + live `.qa/logs/19-track-b-r2-smoke.log`)*
+- [x] R2 CORS for direct browser PUT from localhost/staging/prod origins; lifecycle rule to abort incomplete multipart uploads after 1 day *(Applied via Wrangler on `peach-uploads-dev` and `peach-renders-dev`; staging/prod origins added in Phase 16)*
+- [x] `lib/storage/r2.ts`: `createPresignedPutUrl`, `createPresignedGetUrl` (TTL 10–15 min), `head`, `delete`, `copy`; server-only *(Verified via `tests/storage/r2.test.ts` and live `.qa/logs/19-track-b-r2-smoke.log`)*
+- [ ] Signed URLs scoped to owner: `GET /api/photos/:id/url`, `GET /api/renders/:id/url?kind=preview|clean|poster|download` checks ownership before signing — *`GET /api/photos/[id]/url` verified live (owner 200, cross-user 403, `.qa/logs/19-track-b-r2-smoke.log`); `GET /api/renders/:id/url` in Phase 7-8*
 
 ### 3.2 Photo upload
 
-- [ ] `POST /api/photos/presign` → validates auth, mime allowlist (`image/jpeg|png|webp|heic`), max 15 MB, returns `{photoId, uploadUrl, key}` + creates `photos` row `status=uploading`
-- [ ] Client `PhotoPicker` uploads directly to R2 with progress; then `POST /api/photos/:id/finalize`
-- [ ] Finalize enqueues `photo.process` job: download from R2 → ffprobe/sharp validate (min 512px shortest side, max 20 MP) → EXIF strip + auto-orient → sRGB → resize longest side 2048 → processed WebP + 256px thumb → upload → update row `ready`
-- [ ] Face detection in the same job (InsightFace/ONNX or MediaPipe): `face_count`, `face_box`, `face_score`; rules: 0 faces → `rejected` (`no_face`); >1 face → `rejected` (`multiple_faces`, message "Use a photo with one person"); small/low-quality face → `rejected` (`low_quality`) or warn (`quality_score` < threshold)
-- [ ] Surface real result in `PhotoPicker`: "Face detected · {name}" only when `face_count = 1`; low-quality message uses `quality_score`; remove the fake `file.size < 12000` heuristic
-- [ ] "Use sample photo": ship a real sample image in `public/samples/` and run it through the same pipeline (or use a stock photo id) — no fake `new File(['sample photo'])`
-- [ ] Saved photos: `GET/POST/DELETE /api/photos`, `PATCH /api/photos/:id/consent`; `used_in` incremented transactionally on render creation; `consent_confirmed_at` set when the consent checkbox is ticked
-- [ ] Delete photo → remove DB row (soft delete) + R2 objects; block delete if a render is currently using it (or copy input)
-- [ ] Orphan cleanup cron: `photos` stuck in `uploading` > 24 h, deleted rows' objects, `upload_sessions` expired
+- [x] `POST /api/photos/presign` → validates auth, mime allowlist (`image/jpeg|png|webp|heic`), max 15 MB, returns `{photoId, uploadUrl, key}` + creates `photos` row `status=uploading` *(Verified live in `.qa/logs/19-track-b-r2-smoke.log` + `tests/storage/photos-api.test.ts`)*
+- [ ] Client `PhotoPicker` uploads directly to R2 with progress; then `POST /api/photos/:id/finalize` — *Server `POST /api/photos/[id]/finalize` verified live (`.qa/logs/19-track-b-r2-smoke.log`); client UI switches from localStorage to API in Phase 11*
+- [ ] Finalize enqueues `photo.process` job: download from R2 → ffprobe/sharp validate (min 512px shortest side, max 20 MP) → EXIF strip + auto-orient → sRGB → resize longest side 2048 → processed WebP + 256px thumb → upload → update row `ready` — *Track A + live synchronous sharp pipeline done (`lib/server/photo-process.ts`, `tests/storage/photo-process.test.ts`, `.qa/logs/19-track-b-r2-smoke.log`); pg-boss async queue in Phase 7*
+- [ ] Face detection in the same job (InsightFace/ONNX or MediaPipe): `face_count`, `face_box`, `face_score`; rules: 0 faces → `rejected` (`no_face`); >1 face → `rejected` (`multiple_faces`, message "Use a photo with one person"); small/low-quality face → `rejected` (`low_quality`) or warn (`quality_score` < threshold) — *Track A done (`lib/server/photo-process.ts`, OpenCV Zoo YuNet MIT + `scripts/download-models.ts`, typed `model_unavailable`, `tests/storage/photo-process.test.ts`); live ONNX inference in worker (Phase 8)*
+- [ ] Surface real result in `PhotoPicker`: "Face detected · {name}" only when `face_count = 1`; low-quality message uses `quality_score`; remove the fake `file.size < 12000` heuristic — *Pending Phase 11 frontend-to-API migration*
+- [x] "Use sample photo": ship a real sample image in `public/samples/` and run it through the same pipeline (or use a stock photo id) — no fake `new File(['sample photo'])` *(Shipped synthetic `public/samples/sample-portrait.jpg` 768×960 JPEG, wired in `components/photo-picker.tsx`)*
+- [ ] Saved photos: `GET/POST/DELETE /api/photos`, `PATCH /api/photos/:id/consent`; `used_in` incremented transactionally on render creation; `consent_confirmed_at` set when the consent checkbox is ticked — *`GET/POST/DELETE /api/photos` + `PATCH /api/photos/[id]/consent` verified live (`.qa/logs/19-track-b-r2-smoke.log`); `used_in` increment in Phase 7*
+- [x] Delete photo → remove DB row (soft delete) + R2 objects; block delete if a render is currently using it (or copy input) *(Verified live 3-object R2 purge in `.qa/logs/19-track-b-r2-smoke.log` + 409 active-render block in `tests/storage/photos-api.test.ts`)*
+- [ ] Orphan cleanup cron: `photos` stuck in `uploading` > 24 h, deleted rows' objects, `upload_sessions` expired — *Pending Phase 7 worker cron*
 
 ### 3.3 Reference video (Freeform)
 
-- [ ] Presigned upload, allowlist `video/mp4|quicktime|webm`, max 50 MB
-- [ ] Server-side `ffprobe` duration check (≤ 5 s, ≥ 0.5 s), resolution cap; store `duration_ms`; reject with clear error (currently client-side `video.duration > 5` only)
+- [x] Presigned upload, allowlist `video/mp4|quicktime|webm`, max 50 MB *(Verified live in `.qa/logs/19-track-b-r2-smoke.log` + `tests/storage/photos-api.test.ts`)*
+- [ ] Server-side `ffprobe` duration check (≤ 5 s, ≥ 0.5 s), resolution cap; store `duration_ms`; reject with clear error (currently client-side `video.duration > 5` only) — *Track A done (`lib/server/photo-process.ts`, `app/api/uploads/ref-video/finalize/route.ts`, 10 s clip 422 tested in `tests/storage/photos-api.test.ts`); live check pending host `ffprobe` binary*
 - [ ] Extract poster strip or first frame for preview
 
 ### 3.4 Scene assets
@@ -598,7 +606,7 @@
 
 - [ ] Custom Docker image: ComfyUI + pinned custom nodes + API wrapper (e.g. `runpod` worker handler) that accepts `{workflow_key, inputs: signed URLs, config}` and returns `{output_url or base64→R2 signed PUT}`
 - [ ] Pin model weights in a RunPod network volume (or bake into image): **Wan 2.2 14B I2V fp8 (Apache 2.0) + Wan 2.2 Remix v3 (native NSFW, final release) + LightX2V 4-step Lightning LoRA** (umT5-XXL text encoder refuses nothing), identity (ReActor/InsightFace face swap, PuLID / InstantID / Phantom per bake-off), **Wan 2.2 Animate-2 14B** for reference-video motion, RIFE, Real-ESRGAN, face restore, NSFW classifier. Note: Wan 2.5/2.7 are API-only and Wan 3.0 is closed — Wan 2.2 stays the self-hosted generation
-- [x] Workflow JSON templates in repo under `worker/workflows/` (starting templates, versioned via `worker/manifest.json`); confirm node/model names on first GPU boot — uploaded to ComfyUI API format; `workflow_key` stored in `scene_versions`
+- [x] Workflow JSON templates in repo under `worker/workflows/` (starting templates, versioned via `worker/manifest.json`, offline upstream node/Trio/chunking/mod-16 repairs verified in `tests/providers/contract.test.ts` `bff5d57`); confirm live on first GPU boot — uploaded to ComfyUI API format; `workflow_key` stored in `scene_versions`
 - [x] Worker API contract (`lib/providers/types.ts` + `worker/handler.py`): input = presigned GET URLs (photos, source clip, ref video) + prompt/config; output = upload directly to presigned R2 PUT (avoid huge base64 responses); progress via ComfyUI websocket → RunPod `/status` or progress callback
 - [ ] RunPod endpoint config: GPU type per workflow — 24 GB RTX 4090 for Wan 2.2 14B fp8 + 4-step LoRA (640×640), 48 GB tier (L40S / RTX 6000 Ada) for fp16 or 720p without offloading, RTX 5090 / A100 for overflow; keep-warm/min workers for daytime, max workers, idle timeout, execution timeout ≥ longest job, flashboot enabled
 - [ ] `scripts/runpod-bench.ts`: benchmark each workflow (cold start, execution time, $/render, failure rate) and write results to `docs/pipeline-benchmarks.md`
