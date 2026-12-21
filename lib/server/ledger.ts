@@ -570,7 +570,7 @@ export function holdForRender(
     const inserted = await tx.query<RawHoldRow>(
       `insert into public.peach_holds
         (user_id, render_id, amount, status, lot_allocations, hold_idempotency_key)
-       values ($1, $2, $3, 'held', $4::jsonb, $5)
+       values ($1, $2, $3, 'held', ($4::text)::jsonb, $5)
        returning *`,
       [userId, renderId, amount, JSON.stringify(allocations), holdKey],
     )

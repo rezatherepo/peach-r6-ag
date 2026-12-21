@@ -486,7 +486,7 @@ export async function adminGrantUserPeaches(params: {
 
   await params.executor.query(
     `insert into public.admin_audit_log (actor_id, action, target_type, target_id, meta)
-     values ($1, $2, 'user', $3, $4::jsonb)`,
+     values ($1, $2, 'user', $3, ($4::text)::jsonb)`,
     [
       params.actorUserId,
       parsed.data.type,
@@ -601,7 +601,7 @@ export async function adminRefundRender(params: {
 
     await tx.query(
       `insert into public.admin_audit_log (actor_id, action, target_type, target_id, meta)
-       values ($1, 'render_refund', 'render', $2, $3::jsonb)`,
+       values ($1, 'render_refund', 'render', $2, ($3::text)::jsonb)`,
       [
         params.actorUserId,
         render.id,

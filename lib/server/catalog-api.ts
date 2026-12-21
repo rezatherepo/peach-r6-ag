@@ -192,7 +192,7 @@ export async function recordAnalyticsEvent(params: {
 
   const res = await params.executor.query<{ id: string | number }>(
     `insert into public.analytics_events (user_id, anon_id, event, props, path)
-     values ($1, $2, $3, $4::jsonb, $5)
+     values ($1, $2, $3, ($4::text)::jsonb, $5)
      returning id`,
     [
       params.userId,
