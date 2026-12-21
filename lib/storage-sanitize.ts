@@ -2,7 +2,7 @@ import { scenes } from '@/lib/data'
 
 export type Notice = { id: string; type: 'render_ready' | 'refund' | 'peaches_added' | 'plan'; title: string; body: string; createdAt: string; read: boolean; href?: string }
 export type PeachesEntry = { id: string; amount: number; label: string; createdAt: string; expiresAt?: string }
-export type UserRole = 'operator' | 'user'
+export type UserRole = 'operator' | 'admin' | 'user'
 export type UserState = {
   name: string
   email: string
@@ -77,7 +77,7 @@ export const seedPhotos: SavedPhoto[] = [
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const PLANS = new Set<UserState['plan']>(['Starter', 'Studio', 'Pro'])
-const ROLES = new Set<UserRole>(['operator', 'user'])
+const ROLES = new Set<UserRole>(['operator', 'admin', 'user'])
 const NOTICE_TYPES = new Set<Notice['type']>(['render_ready', 'refund', 'peaches_added', 'plan'])
 const RENDER_STATUSES = new Set<Render['status']>(['processing', 'ready', 'failed', 'blocked'])
 const RENDER_KINDS = new Set<Render['kind']>(['video', 'photo'])

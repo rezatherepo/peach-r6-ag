@@ -39,7 +39,7 @@ export default function Admin() {
     notify('Render rejected and refunded')
   }
   if (!signedIn) return <SignInRequired title="Sign in to continue" note="Sign in with an operator account to access the operator console." />
-  if (role !== 'operator') {
+  if (role !== 'operator' && role !== 'admin') {
     return (
       <main className="min-h-screen bg-background">
         <Navbar />

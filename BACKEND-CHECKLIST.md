@@ -227,7 +227,7 @@
 ### 1.1 Project setup
 
 - [ ] Create Supabase projects: `peach-staging`, `peach-prod` (and `supabase start` locally via CLI/Docker)
-- [ ] Install `@supabase/supabase-js`, `@supabase/ssr`, `drizzle-orm`, `drizzle-kit`, `postgres`
+- [x] Install `@supabase/supabase-js`, `@supabase/ssr`, `drizzle-orm`, `drizzle-kit`, `postgres` (plus `server-only`; `package.json`, `lib/supabase/{client,server,admin,route,mode}.ts`)
 - [x] Migrations live in `supabase/migrations/` (SQL) — never edit a pushed migration
 - [ ] `supabase gen types typescript` wired into `db:generate`; DB types imported from `lib/db/types.ts`
 - [x] Conventions: `snake_case` tables/columns, `uuid` PKs (`gen_random_uuid()`), `timestamptz` everywhere (`created_at default now()`), `text` + `CHECK` constraints instead of Postgres enums for evolving statuses, `updated_at` trigger
@@ -315,21 +315,21 @@
 
 **Goal:** real accounts with real sessions; signed-out users can browse, signed-in users get their own data, operators reach `/admin`.
 
-- [ ] Supabase Auth settings: email OTP (6-digit code, not magic-link-only) + Google OAuth provider (consent screen, redirect URLs for local/staging/prod)
-- [ ] Telegram Login Widget: bot created via BotFather, `/setdomain`, verify HMAC, link to `telegram_user_id`; `/start <link-token>` deep link flow to connect from `/account`
-- [ ] Replace `app/[auth]/page.tsx`: real `signInWithOtp`, `verifyOtp`, `signInWithOAuth('google')`, Telegram widget; remove `123456`; keep 6-box OTP UI (add paste support — audit item); resend cooldown from Supabase rate limits
-- [ ] `signup` flow: name/email/password → OTP → profile; "One free 8-second preview included" copy stays truthful (`free_trial_used` default false)
-- [ ] Middleware (`middleware.ts` using `@supabase/ssr`): refresh session cookie; protect `/library`, `/account`, `/peaches`, `/notifications`, `/jobs/*`, `/create/*`, `/invite`, `/admin`; redirect to `/signin?next=…` preserving path
-- [ ] `/admin`: requires `role in (operator, admin)`; 403 page otherwise; admin APIs double-check role server-side
-- [ ] Sign-out: server `signOut()`, clear cookies, redirect `/`; sign out of all devices option in account
-- [ ] Age confirmation: `AgeGate` writes `age_confirmed_at` to profile when signed in (and keeps local fallback for signed-out browsing); signup requires 18+ checkbox; store `terms_version`/`privacy_version` accepted
-- [ ] Profile API: `GET/PATCH /api/me` (display name, locale, notification prefs), `GET /api/me/export` (JSON of profile, ledger, renders metadata, photos)
-- [ ] Account deletion: `DELETE /api/me` → cancel Telegram Stars subscription / stop auto-renew (or immediately per policy), purge R2 objects (photos + outputs), cascade DB rows, anonymise ledger, send confirmation email
-- [ ] Telegram connect/disconnect, notification preferences persisted in `profiles.notification_prefs`
-- [ ] Auth emails: OTP code template, welcome email (Resend or Supabase SMTP) — SPF/DKIM/DMARC configured (Phase 16)
-- [ ] Session-aware header (`Navbar`): signed-out shows Sign in / Get started; signed-in shows Peaches, plan, menu; "Operator console" link only for operator/admin and removed from customer footer
-- [ ] Rate limiting on auth endpoints (Supabase built-in + edge middleware for OTP resend)
-- [ ] E2E: signup → OTP (test mailbox/inbox) → profile created → protected route reachable; signed-out redirected
+- [ ] Supabase Auth settings: email OTP (6-digit code, not magic-link-only) + Google OAuth provider (consent screen, redirect URLs for local/staging/prod) — *pending dashboard credentials (`NEXT_PUBLIC_SUPABASE_*`)*
+- [ ] Telegram Login Widget: bot created via BotFather, `/setdomain`, verify HMAC, link to `telegram_user_id`; `/start <link-token>` deep link flow to connect from `/account` — *server HMAC/link routes verified (`lib/telegram-auth.ts`, `app/api/auth/telegram/*`, `app/api/telegram/webhook/route.ts`, `tests/auth/telegram-auth.test.ts`); pending BotFather token & `/setdomain`*
+- [x] Replace `app/[auth]/page.tsx`: real `signInWithOtp`, `verifyOtp`, `signInWithOAuth('google')`, Telegram widget; remove `123456`; keep 6-box OTP UI (add paste support — audit item); resend cooldown from Supabase rate limits (`app/[auth]/page.tsx`, `app/api/auth/otp/{send,verify}/route.ts`, `app/api/auth/oauth/google/route.ts`, `app/auth/callback/route.ts`, `lib/supabase/mode.ts`, `tests/auth/auth-routes.test.ts`; demo fallback preserved when Supabase env unset)
+- [x] `signup` flow: name/email/password → OTP → profile; "One free 8-second preview included" copy stays truthful (`free_trial_used` default false) (`app/[auth]/page.tsx`, `app/api/auth/otp/{send,verify}/route.ts`, `lib/server/me-service.ts`)
+- [x] Middleware (`middleware.ts` using `@supabase/ssr`): refresh session cookie; protect `/library`, `/account`, `/peaches`, `/notifications`, `/jobs/*`, `/create/*`, `/invite`, `/admin`; redirect to `/signin?next=…` preserving path (`middleware.ts`, `lib/supabase/middleware-auth.ts`, `tests/auth/middleware.test.ts`)
+- [x] `/admin`: requires `role in (operator, admin)`; 403 page otherwise; admin APIs double-check role server-side (`middleware.ts`, `app/forbidden/page.tsx`, `app/admin/page.tsx`, `tests/auth/middleware.test.ts`; Phase 12 admin mutation APIs pending)
+- [x] Sign-out: server `signOut()`, clear cookies, redirect `/`; sign out of all devices option in account (`app/api/auth/signout/route.ts`, `lib/user-context.tsx`, `components/peach-ui.tsx`, `app/account/page.tsx`)
+- [x] Age confirmation: `AgeGate` writes `age_confirmed_at` to profile when signed in (and keeps local fallback for signed-out browsing); signup requires 18+ checkbox; store `terms_version`/`privacy_version` accepted (`components/peach-ui.tsx`, `app/[auth]/page.tsx`, `lib/user-context.tsx`, `lib/legal.ts`, `app/api/auth/otp/verify/route.ts`, `app/api/me/route.ts`)
+- [x] Profile API: `GET/PATCH /api/me` (display name, locale, notification prefs), `GET /api/me/export` (JSON of profile, ledger, renders metadata, photos) (`app/api/me/route.ts`, `app/api/me/export/route.ts`, `lib/server/me-schema.ts`, `lib/server/me-service.ts`, `tests/auth/me-api.test.ts`)
+- [ ] Account deletion: `DELETE /api/me` → cancel Telegram Stars subscription / stop auto-renew (or immediately per policy), purge R2 objects (photos + outputs), cascade DB rows, anonymise ledger, send confirmation email — *DB cascade, stop auto-renew, ledger anonymisation & auth deletion implemented (`app/api/me/route.ts`, `lib/server/me-service.ts`, `tests/auth/me-api.test.ts`); R2 purge deferred to Phase 3 & email to Phase 10*
+- [x] Telegram connect/disconnect, notification preferences persisted in `profiles.notification_prefs` (`app/api/auth/telegram/link/route.ts`, `app/api/telegram/webhook/route.ts`, `app/api/me/route.ts`, `app/account/page.tsx`, `tests/auth/telegram-auth.test.ts`)
+- [ ] Auth emails: OTP code template, welcome email (Resend or Supabase SMTP) — SPF/DKIM/DMARC configured (Phase 16) — *pending Supabase / Resend dashboard setup*
+- [x] Session-aware header (`Navbar`): signed-out shows Sign in / Get started; signed-in shows Peaches, plan, menu; "Operator console" link only for operator/admin and removed from customer footer (`components/peach-ui.tsx`, `lib/user-context.tsx`)
+- [x] Rate limiting on auth endpoints (Supabase built-in + edge middleware for OTP resend) (`lib/server/rate-limit.ts`, `app/api/auth/otp/send/route.ts`, `tests/auth/mode-and-rate-limit.test.ts`)
+- [ ] E2E: signup → OTP (test mailbox/inbox) → profile created → protected route reachable; signed-out redirected — *Track A unit tests pass (`tests/auth/*`, 73/73 Vitest); live Supabase E2E pending Track B `.env.local` credentials*
 
 **DoD:** a brand-new user can sign up with Google and with email OTP, stays signed in across refresh, sees their own empty library (no Alex seed leaking), cannot open `/admin`, and can delete their account with all R2 objects gone.
 
