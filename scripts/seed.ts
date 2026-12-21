@@ -1,6 +1,9 @@
-import 'dotenv/config'
+import { config } from 'dotenv'
 import postgres from 'postgres'
 import { buildCatalogSeedSql } from '../lib/db/seed'
+
+config({ path: '.env.local' })
+config()
 
 async function main() {
   const url = process.env.DATABASE_URL

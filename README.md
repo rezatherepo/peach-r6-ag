@@ -39,6 +39,7 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
 
 - Decisions and rationale: [`docs/adr/`](docs/adr)
 - Database schema, invariants and RLS: [`docs/db-schema.md`](docs/db-schema.md)
+- Supabase & Auth setup runbook: [`docs/setup/supabase.md`](docs/setup/supabase.md)
 - Environment contract: [`.env.example`](.env.example) + `lib/env.ts`
 
 ## Project layout

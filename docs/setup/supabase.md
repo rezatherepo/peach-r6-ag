@@ -1,0 +1,49 @@
+# Supabase & Auth Setup Runbook
+
+Short reference for provisioning and verifying Supabase Auth, Postgres migrations, Google OAuth, and Telegram Login / Webhook on local dev (`http://localhost:3110`), staging, and production.
+
+## 1. Where Each `.env.local` Value Comes From
+
+| Variable | Source in Dashboard |
+|---|---|
+| `NEXT_PUBLIC_APP_URL` | `http://localhost:3110` locally; your staging/prod origin in deployed environments |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase Dashboard → **Project Settings → Data API** (Project URL, `https://<ref>.supabase.co`) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase Dashboard → **Project Settings → API Keys** (`anon` public JWT key) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Dashboard → **Project Settings → API Keys** (`service_role` secret JWT key — server only, never `NEXT_PUBLIC_`) |
+| `DATABASE_URL` | Supabase Dashboard → **Connect → Session pooler** (port `5432`, required for `postgres.js` migrations and `pg-boss` advisory locks; add `?sslmode=require`) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Cloud Console → **APIs & Services → Credentials** (Web application OAuth client) |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` / `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | `@BotFather` (`/newbot`); omit `@` from username |
+| `TELEGRAM_WEBHOOK_SECRET` | Any random 32+ character hex string (`openssl rand -hex 24`) |
+
+Never commit `.env.local` (already ignored by `.gitignore`).
+
+## 2. Supabase Auth Dashboard Configuration
+
+1. **URL Configuration** (**Authentication → URL Configuration**):
+   - **Site URL:** `http://localhost:3110` (staging/prod: your deployed HTTPS origin).
+   - **Redirect URLs:** add `http://localhost:3110/auth/callback` (plus `https://<staging>/auth/callback` and `https://<prod>/auth/callback`).
+2. **Email 6-Digit OTP** (**Authentication → Providers → Email** & **Email Templates**):
+   - Keep Email provider enabled and confirm **Email OTP length** is `6`.
+   - In **Magic Link** (and **Confirm signup**), include `{{ .Token }}` prominently in the body so users receive a 6-digit verification code rather than a magic-link-only email.
+3. **Google OAuth** (**Authentication → Providers → Google**):
+   - Create a Web Application OAuth client in Google Cloud Console with **Authorized redirect URI**: `https://<ref>.supabase.co/auth/v1/callback`.
+   - Configure the OAuth consent screen (`email`, `profile`, `openid` scopes; add test users while in Testing mode).
+   - Paste `Client ID` and `Client Secret` into Supabase **Google** provider settings and save.
+4. **Telegram Login Widget & Deep-Link Webhook**:
+   - In `@BotFather`, run `/setdomain` for your bot and set `localhost` (dev) or your production domain.
+   - Expose `http://localhost:3110` over HTTPS during local webhook testing (e.g. `cloudflared tunnel --url http://localhost:3110`), then register the webhook:
+     ```bash
+     curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook?url=https://<HTTPS_HOST>/api/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+     ```
+
+## 3. Pushing Migrations & Seeding the Catalog
+
+Never edit an already-pushed migration file (`supabase/migrations/0001_init.sql`, `0002_phase4_and_trio_inputs.sql`); add a new numbered migration instead.
+
+```bash
+# Apply pending SQL migrations in supabase/migrations/ and print table/RLS/constraint verification
+npx tsx scripts/db-push.ts
+
+# Seed the public catalog (idempotent: 13 categories, 48 scenes, 89 links, 6 feature flags, flash campaign)
+npm run db:seed
+```
