@@ -10,13 +10,33 @@ export function cleanUnlockCost(scene: Pick<Scene, 'durationSeconds'>) {
 }
 
 export type FreeformQuality = '480p' | '720p' | '1080p'
-export function freeformQuote({ durationSeconds, quality, refVideoSeconds = 0, kind = 'video' }: { durationSeconds: number; quality: FreeformQuality; refVideoSeconds?: number; kind?: 'video' | 'photo' }) {
+export function freeformQuote({
+  durationSeconds,
+  quality,
+  refVideoSeconds = 0,
+  kind = 'video',
+  hasPhoto = false,
+}: {
+  durationSeconds: number
+  quality: FreeformQuality
+  refVideoSeconds?: number
+  kind?: 'video' | 'photo'
+  hasPhoto?: boolean
+}) {
   if (kind === 'photo') return quality === '1080p' ? 60 : 30
   const perSecond = quality === '480p' ? 12 : quality === '720p' ? 25 : 50
-  return Math.round(durationSeconds * perSecond + Math.min(5, Math.max(0, refVideoSeconds)) * 110)
+  const photoCost = hasPhoto ? 30 : 0
+  return Math.round(durationSeconds * perSecond + Math.min(5, Math.max(0, refVideoSeconds)) * 110 + photoCost)
 }
 
 export function freeformPlanLocked(plan: string, durationSeconds: number, quality: FreeformQuality, kind: 'video' | 'photo' = 'video') {
-  if (plan !== 'Starter') return false
+  const normalized = plan.trim().toLowerCase()
+  if (normalized !== 'starter' && normalized !== 'free') return false
   return quality === '1080p' || (kind === 'video' && durationSeconds > 8)
+}
+
+export function freeformLockReason(plan: string, durationSeconds: number, quality: FreeformQuality, kind: 'video' | 'photo' = 'video'): string | null {
+  if (!freeformPlanLocked(plan, durationSeconds, quality, kind)) return null
+  if (quality === '1080p') return 'Studio plan required for 1080p output.'
+  return 'Studio plan required for videos longer than 8 seconds.'
 }
