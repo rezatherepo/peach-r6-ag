@@ -1,0 +1,30 @@
+{
+  "startup_ms": 2952,
+  "per_actor_ms": [
+    34734,
+    34510
+  ],
+  "total_ms": 78607,
+  "peak_disk_mb": 17.6,
+  "metrics": {
+    "actors": [
+      {
+        "actor_id": "actor_1",
+        "arcface_mean": 0.9529,
+        "arcface_p10": 0.952,
+        "orig_actor_sim_mean": 0.9752,
+        "swap_liveness_drop": 0.0248,
+        "flicker_mean": 0.0003
+      },
+      {
+        "actor_id": "actor_2",
+        "arcface_mean": 0.9648,
+        "arcface_p10": 0.9642,
+        "orig_actor_sim_mean": 0.9591,
+        "swap_liveness_drop": 0.0409,
+        "flicker_mean": 0.0003
+      }
+    ],
+    "trio_misrouted_frames": 0
+  }
+}

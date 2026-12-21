@@ -1,0 +1,80 @@
+[
+  {
+    "variant_label": "a_blackout",
+    "mode": "mask_first",
+    "execution_provider": "cpu",
+    "startup_ms": 1987,
+    "per_actor_ms": [
+      37548
+    ],
+    "total_ms": 43170,
+    "peak_disk_mb": 12.7,
+    "peak_vram_mb": 0,
+    "cost_usd": 0.0,
+    "metrics": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.85,
+          "arcface_p10": 0.8484,
+          "orig_actor_sim_mean": 0.967,
+          "swap_liveness_drop": 0.033,
+          "flicker_mean": 0.0186
+        }
+      ],
+      "trio_misrouted_frames": 0
+    }
+  },
+  {
+    "variant_label": "b_crop",
+    "mode": "mask_crop",
+    "execution_provider": "cpu",
+    "startup_ms": 2159,
+    "per_actor_ms": [
+      33983
+    ],
+    "total_ms": 39050,
+    "peak_disk_mb": 12.9,
+    "peak_vram_mb": 0,
+    "cost_usd": 0.0,
+    "metrics": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.8506,
+          "arcface_p10": 0.8485,
+          "orig_actor_sim_mean": 0.9704,
+          "swap_liveness_drop": 0.0296,
+          "flicker_mean": 0.0189
+        }
+      ],
+      "trio_misrouted_frames": 0
+    }
+  },
+  {
+    "variant_label": "c_unmasked",
+    "mode": "unmasked_one",
+    "execution_provider": "cpu",
+    "startup_ms": 2030,
+    "per_actor_ms": [
+      34697
+    ],
+    "total_ms": 37371,
+    "peak_disk_mb": 4.6,
+    "peak_vram_mb": 0,
+    "cost_usd": 0.0,
+    "metrics": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.8603,
+          "arcface_p10": 0.8602,
+          "orig_actor_sim_mean": 0.9705,
+          "swap_liveness_drop": 0.0295,
+          "flicker_mean": 0.0138
+        }
+      ],
+      "trio_misrouted_frames": 0
+    }
+  }
+]

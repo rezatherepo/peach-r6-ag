@@ -5,13 +5,13 @@
 FROM runpod/base:0.6.2-cuda12.4.1
 
 ENV FACEFUSION_DIR=/opt/facefusion \
-    FACEFUSION_PYTHON=python3 \
+    FACEFUSION_PYTHON=python3.11 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-# System dependencies: FFmpeg + OpenCV runtime libs
+# System dependencies: FFmpeg + OpenCV runtime libs + cuDNN 9 (required by ORT CUDA EP)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git ffmpeg libgl1 libglib2.0-0 libgomp1 \
+    git ffmpeg libgl1 libglib2.0-0 libgomp1 python3-pip libcudnn9-cuda-12 \
     && rm -rf /var/lib/apt/lists/*
 
 # Pin FaceFusion 3.7.1 (avoid 3.8+/3.9+ perf regression and auto-reset filter)
@@ -69,13 +69,18 @@ else:
 PY
 RUN rm -rf "$FACEFUSION_DIR/facefusion/__pycache__"
 
-# Authoring + evaluation deps (install.py cuda already installs onnxruntime-gpu)
-RUN pip install --no-cache-dir insightface opencv-python-headless numpy
+# Authoring + evaluation deps; force-reinstall onnxruntime-gpu==1.26.0 after
+# insightface (whose pip metadata pulls CPU `onnxruntime` and clobbers CUDA EP).
+RUN python3.11 -m pip install --no-cache-dir insightface opencv-python-headless numpy \
+    && python3.11 -m pip install --no-cache-dir --force-reinstall "onnxruntime-gpu==1.26.0"
+
+# Build-time CUDA gate (note: passes when CUDA libraries link; GPU runtime check happens on host)
+RUN python3.11 -c "import onnx, onnxruntime as ort; from onnx import helper, TensorProto; m = helper.make_model(helper.make_graph([helper.make_node('Identity', ['x'], ['y'])], 'g', [helper.make_tensor_value_info('x', TensorProto.FLOAT, [1])], [helper.make_tensor_value_info('y', TensorProto.FLOAT, [1])]), opset_imports=[helper.make_opsetid('', 13)]); m.ir_version = 7; s = ort.InferenceSession(m.SerializeToString(), providers=['CUDAExecutionProvider']); p = s.get_providers(); print('SESSION PROVIDERS:', p); assert p[0] == 'CUDAExecutionProvider', p"
 
 COPY scripts/template-author.py /opt/worker/scripts/template-author.py
 COPY worker/faceswap.py worker/bakeoff.py /opt/worker/worker/
 
-RUN python3 -m py_compile \
+RUN python3.11 -m py_compile \
     /opt/worker/scripts/template-author.py \
     /opt/worker/worker/faceswap.py \
     /opt/worker/worker/bakeoff.py

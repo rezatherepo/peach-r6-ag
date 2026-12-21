@@ -14,6 +14,15 @@ Verified against FaceFusion 3.7.1 source:
   - `face_masker.py` has NO external mask video input — mask-first isolation
     masks the frame stack per actor before FaceFusion runs, then alpha-composites
     back onto the lossless original PNG stack and encodes once.
+
+Gate 1 locked routing rules (RTX 4090, FaceFusion 3.7.1, 192f @ 1080p/24fps):
+  - Default mode (`mode=None`): `"mask_crop"` for Solo (1 photo slot),
+    `"mask_first"` for Duo (2 slots) and Trio (3 slots).
+  - Authoring rule: `mask_crop` is allowed for Duo ONLY when the two `2x` bbox
+    crops do not overlap; otherwise use `mask_first`.
+  - Guard: DO NOT use `embedding_ref` for Trio (Gate 1 measured 144/192
+    misrouted frames and audio re-encoding). Kept callable only when passed
+    explicitly for diagnostics/fallback.
 """
 
 from __future__ import annotations
@@ -23,6 +32,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -68,6 +78,33 @@ def _sample_vram_mb() -> int:
     except Exception:
         pass
     return 0
+
+
+class _VramSampler:
+    """Polls nvidia-smi in a background thread to capture peak VRAM in MiB."""
+
+    def __init__(self, interval_s: float = 2.0) -> None:
+        self.interval_s = interval_s
+        self.peak_mb = 0
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def _poll(self) -> None:
+        while not self._stop.is_set():
+            self.peak_mb = max(self.peak_mb, _sample_vram_mb())
+            self._stop.wait(self.interval_s)
+
+    def __enter__(self) -> "_VramSampler":
+        self.peak_mb = max(self.peak_mb, _sample_vram_mb())
+        self._thread = threading.Thread(target=self._poll, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5.0)
+        self.peak_mb = max(self.peak_mb, _sample_vram_mb())
 
 
 def _dir_size_bytes(path: Path) -> int:
@@ -314,6 +351,7 @@ class _FaceFusion371Adapter:
     def __init__(self, ff_dir: Path = DEFAULT_FACEFUSION_DIR) -> None:
         self.ff_dir = ff_dir
         self.python_bin = os.environ.get("FACEFUSION_PYTHON", "python")
+        self.last_peak_vram_mb = 0
 
     def build_headless_cmd(
         self,
@@ -385,17 +423,21 @@ class _FaceFusion371Adapter:
     def measure_cold_startup_ms(self) -> int:
         """Measures cold CLI startup + parser import latency."""
         t0 = time.perf_counter()
-        subprocess.run(
-            [self.python_bin, str(self.ff_dir / "facefusion.py"), "--version"],
-            check=True,
-            capture_output=True,
-            cwd=str(self.ff_dir),
-        )
+        with _VramSampler() as sampler:
+            subprocess.run(
+                [self.python_bin, str(self.ff_dir / "facefusion.py"), "--version"],
+                check=True,
+                capture_output=True,
+                cwd=str(self.ff_dir),
+            )
+        self.last_peak_vram_mb = max(self.last_peak_vram_mb, sampler.peak_mb)
         return int((time.perf_counter() - t0) * 1000)
 
     def run(self, cmd: list[str]) -> int:
         t0 = time.perf_counter()
-        res = subprocess.run(cmd, cwd=str(self.ff_dir), capture_output=True, text=True)
+        with _VramSampler() as sampler:
+            res = subprocess.run(cmd, cwd=str(self.ff_dir), capture_output=True, text=True)
+        self.last_peak_vram_mb = max(self.last_peak_vram_mb, sampler.peak_mb)
         if res.returncode != 0:
             raise RuntimeError(
                 f"FaceFusion 3.7.1 failed (exit {res.returncode}): {res.stderr[-1200:]}"
@@ -416,7 +458,7 @@ def swap(
     template_metadata: Union[str, Path, dict[str, Any]],
     output_path: Optional[Union[str, Path]] = None,
     *,
-    mode: SwapMode = "mask_first",
+    mode: Optional[SwapMode] = None,
     variant: Optional[str] = None,
     pixel_boost: str = DEFAULT_PIXEL_BOOST,
     tracker_score: float = DEFAULT_TRACKER_SCORE,
@@ -428,6 +470,9 @@ def swap(
 
     `source_photos`: `[photo_A]`, `[photo_A, photo_B]`, or `[photo_A, photo_B, photo_C]`.
     Each slot may also be a list of 2+ photos for native embedding averaging.
+    When `mode` is `None`, defaults to `"mask_crop"` for Solo (1 slot) and
+    `"mask_first"` for Duo/Trio (2–3 slots). Avoid `embedding_ref` for Trio
+    (Gate 1: 144/192 misrouted frames); kept callable only if explicitly passed.
     """
     tpl = Path(template_path).resolve()
     meta, meta_dir = _load_metadata(template_metadata)
@@ -439,6 +484,9 @@ def swap(
             f"Provided {len(source_photos)} photo slots but template metadata defines {len(actors)} actor(s)."
         )
 
+    resolved_mode: SwapMode = (
+        mode if mode is not None else ("mask_crop" if len(source_photos) == 1 else "mask_first")
+    )
     out_path = (Path(output_path) if output_path else tpl.with_name(f"{tpl.stem}_swapped.mp4")).resolve()
     adapter = _FaceFusion371Adapter()
     t_total = time.perf_counter()
@@ -457,11 +505,12 @@ def swap(
 
     try:
         startup_ms = adapter.measure_cold_startup_ms()
+        peak_vram = max(peak_vram, adapter.last_peak_vram_mb)
         base_frames = work_dir / "base_frames"
         fps = _extract_png_sequence(tpl, base_frames)
         peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
 
-        if mode == "mask_first":
+        if resolved_mode == "mask_first":
             for idx, slot in ordered_pairs:
                 actor = actors[idx]
                 src_list = _normalize_photo_slot(slot)
@@ -497,7 +546,7 @@ def swap(
                 elapsed = adapter.run(cmd)
                 per_actor_ms.append(elapsed)
                 peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
-                peak_vram = max(peak_vram, _sample_vram_mb())
+                peak_vram = max(peak_vram, adapter.last_peak_vram_mb, _sample_vram_mb())
 
                 _composite_masked_swap(base_frames, actor_video_out, mask_path)
                 shutil.rmtree(actor_frames, ignore_errors=True)
@@ -505,7 +554,7 @@ def swap(
                 actor_video_out.unlink(missing_ok=True)
 
             _encode_png_sequence(base_frames, tpl, out_path, fps)
-        elif mode == "mask_crop":
+        elif resolved_mode == "mask_crop":
             w = int(meta.get("width", 1920))
             h = int(meta.get("height", 1080))
             for idx, slot in ordered_pairs:
@@ -533,7 +582,7 @@ def swap(
                 elapsed = adapter.run(cmd)
                 per_actor_ms.append(elapsed)
                 peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
-                peak_vram = max(peak_vram, _sample_vram_mb())
+                peak_vram = max(peak_vram, adapter.last_peak_vram_mb, _sample_vram_mb())
 
                 _paste_cropped_swap(base_frames, actor_video_out, crop_box)
                 shutil.rmtree(actor_frames, ignore_errors=True)
@@ -541,7 +590,7 @@ def swap(
                 actor_video_out.unlink(missing_ok=True)
 
             _encode_png_sequence(base_frames, tpl, out_path, fps)
-        elif mode == "unmasked_one":
+        elif resolved_mode == "unmasked_one":
             if len(source_photos) != 1:
                 raise ValueError("unmasked_one supports Solo (1 photo slot) only.")
             src_list = _normalize_photo_slot(source_photos[0])
@@ -559,7 +608,7 @@ def swap(
             elapsed = adapter.run(cmd)
             per_actor_ms.append(elapsed)
             peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
-            peak_vram = max(peak_vram, _sample_vram_mb())
+            peak_vram = max(peak_vram, adapter.last_peak_vram_mb, _sample_vram_mb())
         else:
             # embedding_ref fallback: distinct output_path per pass (avoids FF 3.7.1 concat bug!)
             current_target = tpl
@@ -587,13 +636,13 @@ def swap(
                 elapsed = adapter.run(cmd)
                 per_actor_ms.append(elapsed)
                 peak_disk = max(peak_disk, _dir_size_bytes(work_dir))
-                peak_vram = max(peak_vram, _sample_vram_mb())
+                peak_vram = max(peak_vram, adapter.last_peak_vram_mb, _sample_vram_mb())
                 current_target = pass_out
 
         total_ms = int((time.perf_counter() - t_total) * 1000)
         return SwapResult(
             output_path=str(out_path),
-            mode=mode,
+            mode=resolved_mode,
             actor_count=len(source_photos),
             variant=chosen_variant,
             pixel_boost=pixel_boost,

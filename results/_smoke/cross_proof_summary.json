@@ -1,0 +1,83 @@
+[
+  {
+    "label": "a_fixed",
+    "mode": "mask_first",
+    "provider": "cuda",
+    "startup_ms": 1379,
+    "total_ms": 52985,
+    "peak_disk_mb": 18.0,
+    "peak_vram_mb": 1,
+    "audio_md5_match": true,
+    "metrics": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.7371,
+          "arcface_p10": 0.7332,
+          "orig_actor_sim_mean": 0.3613,
+          "swap_liveness_drop": 0.6387,
+          "flicker_mean": 0.0033
+        }
+      ],
+      "trio_misrouted_frames": 0
+    }
+  },
+  {
+    "label": "b_crop",
+    "mode": "mask_crop",
+    "provider": "cuda",
+    "startup_ms": 1376,
+    "total_ms": 24247,
+    "peak_disk_mb": 18.3,
+    "peak_vram_mb": 424,
+    "audio_md5_match": true,
+    "metrics": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.7363,
+          "arcface_p10": 0.733,
+          "orig_actor_sim_mean": 0.3603,
+          "swap_liveness_drop": 0.6397,
+          "flicker_mean": 0.0037
+        }
+      ],
+      "trio_misrouted_frames": 0
+    }
+  },
+  {
+    "label": "duo_2pass_fixed",
+    "mode": "mask_first",
+    "provider": "cuda",
+    "startup_ms": 1386,
+    "per_actor_ms": [
+      16570,
+      18160
+    ],
+    "total_ms": 43775,
+    "peak_disk_mb": 17.4,
+    "peak_vram_mb": 424,
+    "audio_md5_match": true,
+    "metrics": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.7428,
+          "arcface_p10": 0.742,
+          "orig_actor_sim_mean": 0.3341,
+          "swap_liveness_drop": 0.6659,
+          "flicker_mean": 0.0001
+        },
+        {
+          "actor_id": "actor_2",
+          "arcface_mean": 0.969,
+          "arcface_p10": 0.9686,
+          "orig_actor_sim_mean": 0.9684,
+          "swap_liveness_drop": 0.0316,
+          "flicker_mean": 0.0005
+        }
+      ],
+      "trio_misrouted_frames": 0
+    }
+  }
+]
