@@ -1,0 +1,276 @@
+"""Peach Studio — FaceFusion 3.7.1 Swap Bake-Off Harness (RTX 5090).
+
+Runs the locked test matrix against a manifest of authored templates + source
+photos, computes EVERY mandatory metric per swapped actor track, and writes
+`results/summary.json` and `results/report.md`.
+
+Manifest JSON shape:
+{
+  "gpu_hourly_usd": 1.39,
+  "clips": [
+    {
+      "id": "solo_01",
+      "kind": "solo",
+      "template": "templates/solo_01.mp4",
+      "metadata": "templates/solo_01/metadata.json",
+      "photos": [["photos/u1.jpg"]],
+      "profile_2photo_extra": ["photos/u1_side.jpg"]
+    }
+  ]
+}
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+from typing import Any, Optional
+
+from faceswap import swap
+
+VARIANTS = [
+    "hyperswap_1c_256",
+    "hyperswap_1a_256",
+    "hyperswap_1b_256",
+    "alphaface_256",
+    "inswapper_128_fp16",
+]
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def _evaluate_clip(
+    swapped_video: Path,
+    source_photos: list[list[str]],
+    meta: dict[str, Any],
+    sample_every: int = 4,
+) -> dict[str, Any]:
+    """Compute ArcFace cosine (mean/p10), liveness drop, flicker, Trio routing."""
+    import cv2  # type: ignore
+    from insightface.app import FaceAnalysis  # type: ignore
+
+    app = FaceAnalysis(
+        name="buffalo_l", providers=["CUDAExecutionProvider", "CPUExecutionProvider"]
+    )
+    app.prepare(ctx_id=0, det_size=(640, 640))
+
+    # User source embeddings (averaged per slot)
+    user_embs: list[list[float]] = []
+    for slot in source_photos:
+        embs = []
+        for p in slot:
+            img = cv2.imread(p)
+            faces = app.get(img) if img is not None else []
+            if faces:
+                faces.sort(key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]), reverse=True)
+                embs.append(faces[0].normed_embedding.tolist())
+        if not embs:
+            user_embs.append([])
+        else:
+            dim = len(embs[0])
+            avg = [sum(e[i] for e in embs) / len(embs) for i in range(dim)]
+            norm = math.sqrt(sum(x * x for x in avg)) or 1.0
+            user_embs.append([x / norm for x in avg])
+
+    actors = meta["actors"][: len(source_photos)]
+    tpl_embs = [a.get("embedding_norm", []) for a in actors]
+
+    cap = cv2.VideoCapture(str(swapped_video))
+    per_actor_sims: list[list[float]] = [[] for _ in actors]
+    per_actor_orig_sims: list[list[float]] = [[] for _ in actors]
+    per_actor_prev_emb: list[Optional[list[float]]] = [None for _ in actors]
+    per_actor_flicker: list[list[float]] = [[] for _ in actors]
+    trio_misrouted_frames = 0
+
+    idx = 0
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if idx % sample_every == 0:
+                faces = app.get(frame)
+                for ai, actor in enumerate(actors):
+                    if not faces or not user_embs[ai]:
+                        continue
+                    # Match nearest face to this actor's ref bbox center
+                    ax = (actor["bbox"][0] + actor["bbox"][2]) * 0.5
+                    ay = (actor["bbox"][1] + actor["bbox"][3]) * 0.5
+                    best_f = min(
+                        faces,
+                        key=lambda f: ((f.bbox[0] + f.bbox[2]) * 0.5 - ax) ** 2
+                        + ((f.bbox[1] + f.bbox[3]) * 0.5 - ay) ** 2,
+                    )
+                    emb = best_f.normed_embedding.tolist()
+                    sim_self = _cosine(emb, user_embs[ai])
+                    per_actor_sims[ai].append(sim_self)
+                    if tpl_embs[ai]:
+                        per_actor_orig_sims[ai].append(_cosine(emb, tpl_embs[ai]))
+                    prev = per_actor_prev_emb[ai]
+                    if prev is not None:
+                        per_actor_flicker[ai].append(1.0 - _cosine(emb, prev))
+                    per_actor_prev_emb[ai] = emb
+                    if len(actors) == 3:
+                        for j, other in enumerate(user_embs):
+                            if j != ai and other and _cosine(emb, other) > sim_self:
+                                trio_misrouted_frames += 1
+            idx += 1
+    finally:
+        cap.release()
+
+    actor_reports = []
+    for ai, actor in enumerate(actors):
+        sims = sorted(per_actor_sims[ai])
+        p10 = sims[max(0, int(len(sims) * 0.1))] if sims else 0.0
+        mean_sim = statistics.fmean(sims) if sims else 0.0
+        orig_mean = statistics.fmean(per_actor_orig_sims[ai]) if per_actor_orig_sims[ai] else 0.0
+        flicker = statistics.fmean(per_actor_flicker[ai]) if per_actor_flicker[ai] else 0.0
+        actor_reports.append(
+            {
+                "actor_id": actor["actor_id"],
+                "arcface_mean": round(mean_sim, 4),
+                "arcface_p10": round(p10, 4),
+                "orig_actor_sim_mean": round(orig_mean, 4),
+                "swap_liveness_drop": round(1.0 - orig_mean, 4),
+                "flicker_mean": round(flicker, 4),
+            }
+        )
+
+    return {
+        "actors": actor_reports,
+        "trio_misrouted_frames": trio_misrouted_frames,
+    }
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Run FaceFusion 3.7.1 swap bake-off.")
+    parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args(argv)
+
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    gpu_hr = float(manifest.get("gpu_hourly_usd", 1.39))
+    args.out.mkdir(parents=True, exist_ok=True)
+    rows: list[dict[str, Any]] = []
+
+    for clip in manifest["clips"]:
+        meta = json.loads(Path(clip["metadata"]).read_text(encoding="utf-8"))
+        modes = ["mask_first", "embedding_ref"] if clip["kind"] == "trio" else ["mask_first"]
+        for mode in modes:
+            for variant in VARIANTS:
+                out_mp4 = args.out / f"{clip['id']}_{mode}_{variant}.mp4"
+                res = swap(
+                    clip["template"],
+                    clip["photos"],
+                    clip["metadata"],
+                    out_mp4,
+                    mode=mode,  # type: ignore[arg-type]
+                    variant=variant,
+                    pixel_boost="512x512",
+                )
+                metrics = _evaluate_clip(out_mp4, clip["photos"], meta)
+                cost = (res.total_ms / 1000.0) * (gpu_hr / 3600.0)
+                rows.append(
+                    {
+                        "clip": clip["id"],
+                        "kind": clip["kind"],
+                        "mode": mode,
+                        "variant": variant,
+                        "pixel_boost": "512x512",
+                        "photos_per_slot": 1,
+                        "startup_ms": res.startup_ms,
+                        "total_ms": res.total_ms,
+                        "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
+                        "cost_usd": round(cost, 4),
+                        "metrics": metrics,
+                    }
+                )
+
+        # Extra matrix checks: pixel_boost 1024 (Solo) & 2-photo avg (profile Solo)
+        if clip.get("kind") == "solo":
+            out_1024 = args.out / f"{clip['id']}_1024_hyperswap_1c.mp4"
+            res = swap(
+                clip["template"],
+                clip["photos"],
+                clip["metadata"],
+                out_1024,
+                mode="mask_first",
+                variant="hyperswap_1c_256",
+                pixel_boost="1024x1024",
+            )
+            metrics = _evaluate_clip(out_1024, clip["photos"], meta)
+            rows.append(
+                {
+                    "clip": clip["id"],
+                    "kind": clip["kind"],
+                    "mode": "mask_first",
+                    "variant": "hyperswap_1c_256",
+                    "pixel_boost": "1024x1024",
+                    "photos_per_slot": 1,
+                    "startup_ms": res.startup_ms,
+                    "total_ms": res.total_ms,
+                    "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
+                    "cost_usd": round((res.total_ms / 1000.0) * (gpu_hr / 3600.0), 4),
+                    "metrics": metrics,
+                }
+            )
+        if clip.get("profile_2photo_extra"):
+            photos2 = [clip["photos"][0] + clip["profile_2photo_extra"]]
+            out_2p = args.out / f"{clip['id']}_2photo_hyperswap_1c.mp4"
+            res = swap(
+                clip["template"],
+                photos2,
+                clip["metadata"],
+                out_2p,
+                mode="mask_first",
+                variant="hyperswap_1c_256",
+                pixel_boost="512x512",
+            )
+            metrics = _evaluate_clip(out_2p, photos2, meta)
+            rows.append(
+                {
+                    "clip": clip["id"],
+                    "kind": clip["kind"],
+                    "mode": "mask_first",
+                    "variant": "hyperswap_1c_256",
+                    "pixel_boost": "512x512",
+                    "photos_per_slot": 2,
+                    "startup_ms": res.startup_ms,
+                    "total_ms": res.total_ms,
+                    "peak_disk_mb": round(res.peak_disk_bytes / (1024 * 1024), 1),
+                    "cost_usd": round((res.total_ms / 1000.0) * (gpu_hr / 3600.0), 4),
+                    "metrics": metrics,
+                }
+            )
+
+    (args.out / "summary.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    lines = [
+        "| Clip | Mode | Variant | Boost | Photos | Startup ms | Total s | Peak MB | $/clip | Misrouted | Actors (mean/p10/drop/flicker) |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for r in rows:
+        astr = "; ".join(
+            f"{a['actor_id']}: {a['arcface_mean']}/{a['arcface_p10']}/{a['swap_liveness_drop']}/{a['flicker_mean']}"
+            for a in r["metrics"]["actors"]
+        )
+        lines.append(
+            f"| {r['clip']} | {r['mode']} | {r['variant']} | {r['pixel_boost']} | {r['photos_per_slot']} | "
+            f"{r['startup_ms']} | {r['total_ms']/1000:.1f} | {r['peak_disk_mb']} | ${r['cost_usd']:.4f} | "
+            f"{r['metrics']['trio_misrouted_frames']} | {astr} |"
+        )
+    (args.out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
