@@ -439,13 +439,21 @@ def author_template(
                 out_dir / mask_rel, w, h, fps, frame_count, track
             )
 
+        clamped_bbox = [
+            max(0, min(w, int(round(best.bbox[0])))),
+            max(0, min(h, int(round(best.bbox[1])))),
+            max(0, min(w, int(round(best.bbox[2])))),
+            max(0, min(h, int(round(best.bbox[3])))),
+        ]
+        clamped_min_side = min(clamped_bbox[2] - clamped_bbox[0], clamped_bbox[3] - clamped_bbox[1])
+
         actors.append(
             ActorSlot(
                 actor_id=f"actor_{i}",
                 ref_frame=best.frame_idx,
                 ref_pos=best.ref_pos,
-                bbox=[int(round(v)) for v in best.bbox],
-                face_size_px=int(round(best.min_side)),
+                bbox=clamped_bbox,
+                face_size_px=int(clamped_min_side),
                 gender_guess=best.gender_guess,
                 best_hyperswap_variant=DEFAULT_HYPERSWAP_VARIANT,
                 ref_face_distance=DEFAULT_REF_FACE_DISTANCE,

@@ -1,0 +1,16 @@
+{
+  "gpu_hourly_usd": 0.34,
+  "clips": [
+    {
+      "id": "solo_01",
+      "kind": "solo",
+      "template": "templates/_smoke/solo_01_5f.mp4",
+      "metadata": "templates/_smoke/solo_01/metadata.json",
+      "photos": [
+        [
+          "templates/_smoke/photos/man_a.jpg"
+        ]
+      ]
+    }
+  ]
+}

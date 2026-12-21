@@ -1,0 +1,51 @@
+{
+  "gpu_hourly_usd": 0.34,
+  "clips": [
+    {
+      "id": "solo_01_8s",
+      "kind": "solo",
+      "template": "templates/gate1/solo_01_8s.mp4",
+      "metadata": "templates/gate1/solo_01_8s/metadata.json",
+      "photos": [
+        [
+          "templates/gate1/photos/man_b.jpg"
+        ]
+      ],
+      "profile_2photo_extra": [
+        "templates/gate1/photos/man_a.jpg"
+      ],
+      "test_1024": true
+    },
+    {
+      "id": "duo_01_8s",
+      "kind": "duo",
+      "template": "templates/gate1/duo_01_8s.mp4",
+      "metadata": "templates/gate1/duo_01_8s/metadata.json",
+      "photos": [
+        [
+          "templates/gate1/photos/woman_b.jpg"
+        ],
+        [
+          "templates/gate1/photos/man_b.jpg"
+        ]
+      ]
+    },
+    {
+      "id": "trio_01_8s",
+      "kind": "trio",
+      "template": "templates/gate1/trio_01_8s.mp4",
+      "metadata": "templates/gate1/trio_01_8s/metadata.json",
+      "photos": [
+        [
+          "templates/gate1/photos/man_b.jpg"
+        ],
+        [
+          "templates/gate1/photos/woman_b.jpg"
+        ],
+        [
+          "templates/gate1/photos/man_a.jpg"
+        ]
+      ]
+    }
+  ]
+}

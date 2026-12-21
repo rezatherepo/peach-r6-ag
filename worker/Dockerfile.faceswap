@@ -22,9 +22,13 @@ RUN git clone --branch 3.7.1 --depth 1 https://github.com/facefusion/facefusion.
 # Build-time filter patch (no auto-updater):
 #   1. content_analyser.detect_nsfw(...) -> return False
 #   2. core.common_pre_check() -> return True (bypass source hash '975d67d6')
-#   3. Remove __pycache__ so stale bytecode cannot restore checks
+#   3. Version-gated FFmpeg patch: runpod/base:0.6.2-cuda12.4.1 is Ubuntu 22.04
+#      (apt ffmpeg 4.4, which supports -vsync 0 and NOT -fps_mode). Only switch
+#      -vsync 0 -> -fps_mode passthrough when ffmpeg >= 5.1.
+#   4. Remove __pycache__ so stale bytecode cannot restore checks
 RUN python3 - <<'PY'
 import re
+import subprocess
 from pathlib import Path
 
 ca = Path("/opt/facefusion/facefusion/content_analyser.py")
@@ -49,15 +53,24 @@ ctext_new, n2 = re.subn(
 assert n2 == 1, f"Expected 1 common_pre_check definition, matched {n2}"
 core.write_text(ctext_new, encoding="utf-8")
 
-fb = Path("/opt/facefusion/facefusion/ffmpeg_builder.py")
-ftext = fb.read_text(encoding="utf-8")
-ftext_new = ftext.replace("return [ '-vsync', '0' ]", "return [ '-fps_mode', 'passthrough' ]")
-fb.write_text(ftext_new, encoding="utf-8")
+ver_line = subprocess.check_output(["ffmpeg", "-version"], text=True).splitlines()[0]
+m = re.search(r"ffmpeg version (\d+)\.(\d+)", ver_line)
+ff_ver = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+print(f"Detected FFmpeg {ff_ver} from: {ver_line}")
+if ff_ver >= (5, 1):
+    fb = Path("/opt/facefusion/facefusion/ffmpeg_builder.py")
+    ftext = fb.read_text(encoding="utf-8")
+    old, new = "[ '-vsync', '0' ]", "[ '-fps_mode', 'passthrough' ]"
+    assert old in ftext, f"Expected {old!r} in ffmpeg_builder.py"
+    fb.write_text(ftext.replace(old, new, 1), encoding="utf-8")
+    print("Patched ffmpeg_builder.py: -vsync 0 -> -fps_mode passthrough")
+else:
+    print("Keeping -vsync 0 for FFmpeg < 5.1")
 PY
 RUN rm -rf "$FACEFUSION_DIR/facefusion/__pycache__"
 
-# Authoring + evaluation + wrapper dependencies
-RUN pip install --no-cache-dir insightface onnxruntime-gpu opencv-python-headless numpy
+# Authoring + evaluation deps (install.py cuda already installs onnxruntime-gpu)
+RUN pip install --no-cache-dir insightface opencv-python-headless numpy
 
 COPY scripts/template-author.py /opt/worker/scripts/template-author.py
 COPY worker/faceswap.py worker/bakeoff.py /opt/worker/worker/
