@@ -52,9 +52,8 @@ Input (RunPod `job["input"]`):
 Response:
 
 ```json
-{ "ok": true, "outputKey": "renders/u/r/raw.mp4", "contentType": "video/mp4", "durationMs": 73421,
-  "comfyPromptId": "…", "workflowKey": "wan22_remix_v3_scene_video",
-  "params": { "width": 480, "height": 854, "frames": 129, "fps": 16, "seed": 42, "steps": 4, "cfg": 1.0 } }
+{ "ok": true, "outputKey": "renders/u/r/raw.mp4", "contentType": "video/mp4", "width": 480, "height": 854, "frames": 129, "fps": 16, "durationMs": 73421,
+  "comfyPromptId": "…", "workflowKey": "wan22_remix_v3_scene_video" }
 ```
 
 Failure: `{ "ok": false, "error": { "code": "TIMEOUT", "message": "…", "retryable": true }, "durationMs": 1200000 }`.
@@ -66,9 +65,11 @@ Placeholder mapping done by the handler before queuing:
 
 | Placeholder | Value |
 | --- | --- |
-| `input_image`, `ref_image`, `source_image` | first uploaded photo (ComfyUI input name) |
-| `ref_video` | uploaded `inputs.refVideoUrl` |
-| `input_video` | uploaded `inputs.sourceClipUrl` (falls back to `ref_video`) |
+| `input_image`, `ref_image`, `source_image`, `photo_0` | first uploaded photo (`photo_0`, ComfyUI input name) |
+| `ref_image_2`, `photo_1` | second uploaded photo (`photo_1`) |
+| `ref_image_3`, `photo_2` | third uploaded photo (`photo_2`) |
+| `ref_video` | uploaded `inputs.refVideoUrl` (`wan22_animate_ref_video` driving clip) |
+| `input_video` | uploaded `inputs.sourceClipUrl` (`rife_interpolate` and `upscale_real_esrgan`; falls back to `ref_video` if set). Note: `wan22_scene_video` and `wan22_remix_v3_scene_video` intentionally ignore `input_video` (pure I2V from uploaded photos). |
 | `prompt`, `negative_prompt` | request prompt fields (defaults from manifest) |
 | `width`, `height`, `frames`, `fps`, `seed`, `steps`, `cfg`, `shift`, `split_step`, … | manifest defaults overridden by `config` (numeric placeholders are coerced to numbers) |
 | `output_prefix` | manifest default + `-<random>` |
@@ -84,7 +85,7 @@ Placeholder mapping done by the handler before queuing:
 | `wan22_remix_v3_scene_video` | `scene_video` | Wan 2.2 Remix v3 NSFW I2V 14B fp8 (high/low-lighting experts) + Wan2.2-Lightning 4-step LoRAs, then `ReActorFaceSwap` from the identity photo. |
 | `wan22_animate_ref_video` | `freeform_video_ref` | Wan 2.2 Animate 14B: driving clip (`VHS_LoadVideo`) + identity photo → `WanAnimateToVideo`. |
 | `instantid_photo_still` | `photo_still` | SDXL photoreal checkpoint + InstantID. No unlock step; PNG output. |
-| `upscale_real_esrgan` | `upscale_1080p` | Post step: Real-ESRGAN x2 → Lanczos to 1080×1920 / 1920×1080. |
+| `upscale_real_esrgan` | `upscale_1080p` | Post step: `VHS_LoadVideo` → Real-ESRGAN x2 → Lanczos resize to 1080×1920 / 1920×1080 → `VHS_VideoCombine` MP4. Runs without photos (`photos: []` + `sourceClipUrl`). |
 | `rife_interpolate` | `interpolate` | Post step: RIFE VFI (`multiplier` = target_fps / source_fps). |
 
 Resolution per quality tier comes from `resolveDimensions()` in `lib/providers/types.ts`:
@@ -156,7 +157,7 @@ Benchmark cold start, execution time, $/render and failure rate per workflow wit
 1. `docker build -f worker/Dockerfile -t peach-worker .` then push to your registry.
 2. Start the endpoint with `min workers = 1` for the smoke test.
 3. Send `wan22_scene_video` with one fixture photo + `prompt` + a presigned `output.putUrl`
-   (5 s → `frames: 81`). Confirm the MP4 lands in R2 and the returned `params` match the request.
+   (5 s → `frames: 81`). Confirm the MP4 lands in R2 and the returned top-level `width`/`height`/`frames`/`fps` match the request.
 4. Check the Remix v3 workflow: confirm the two UNet filenames in `manifest.json` match the files
    you actually downloaded, and that `ReActorFaceSwap` appears in `/object_info` (node inputs can
    change between ReActor releases — fix `workflows/wan22_remix_v3_scene_video.json` if needed).

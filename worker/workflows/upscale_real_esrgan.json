@@ -1,8 +1,16 @@
 {
   "1": {
-    "class_type": "LoadImage",
-    "inputs": { "image": "{{input_image}}" },
-    "_meta": { "title": "Source frame" }
+    "class_type": "VHS_LoadVideo",
+    "inputs": {
+      "video": "{{input_video}}",
+      "force_rate": 0,
+      "custom_width": 0,
+      "custom_height": 0,
+      "frame_load_cap": 0,
+      "skip_first_frames": 0,
+      "select_every_nth": 1
+    },
+    "_meta": { "title": "Source video clip" }
   },
   "2": {
     "class_type": "UpscaleModelLoader",
@@ -20,8 +28,16 @@
     "_meta": { "title": "Resize to clean-tier target" }
   },
   "5": {
-    "class_type": "SaveImage",
-    "inputs": { "images": ["4", 0], "filename_prefix": "{{output_prefix}}" },
-    "_meta": { "title": "Save PNG" }
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "images": ["4", 0],
+      "frame_rate": "{{fps}}",
+      "loop_count": 0,
+      "filename_prefix": "{{output_prefix}}",
+      "format": "video/h264-mp4",
+      "pingpong": false,
+      "save_output": true
+    },
+    "_meta": { "title": "Save upscaled MP4" }
   }
 }

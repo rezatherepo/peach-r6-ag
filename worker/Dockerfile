@@ -24,7 +24,7 @@ RUN cd "$COMFY_DIR/custom_nodes" \
     && pip install -r ComfyUI-VideoHelperSuite/requirements.txt \
     && pip install -r ComfyUI-Frame-Interpolation/requirements.txt \
     && pip install -r ComfyUI_InstantID/requirements.txt \
-    && pip install -r ComfyUI-ReActor/requirements.txt || true
+    && pip install -r ComfyUI-ReActor/requirements.txt
 
 COPY worker/extra_model_paths.yaml "$COMFY_DIR/extra_model_paths.yaml"
 COPY worker/requirements.txt /opt/worker/requirements.txt

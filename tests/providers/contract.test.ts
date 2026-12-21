@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CAPABILITIES, WAN_FPS, capabilityForRender, resolveDimensions, wanFrames, workerInputSchema, workerOutputSchema } from '@/lib/providers/types'
+import { CAPABILITIES, WAN_FPS, capabilityForRender, resolveDimensions, wanFrames, workerConfigSchema, workerInputSchema, workerOutputSchema } from '@/lib/providers/types'
 import { ROUTING_TABLE, nextProvider, providersFor } from '@/lib/providers/routing'
-import { WORKFLOW_KEYS, WORKER_MANIFEST, applyWorkflowParams, buildWorkflowParams, findNodeReferences, findPlaceholders, getWorkflowEntry, prepareWorkflow, workflowsForCapability, type ComfyWorkflow } from '@/lib/providers/workflow'
+import { PHOTO_PLACEHOLDER_ALIASES, WORKFLOW_KEYS, WORKER_MANIFEST, applyWorkflowParams, buildWorkflowParams, findNodeReferences, findPlaceholders, getWorkflowEntry, prepareWorkflow, workflowsForCapability, type ComfyWorkflow } from '@/lib/providers/workflow'
 
 const WORKFLOW_DIR = join(process.cwd(), 'worker', 'workflows')
 
@@ -91,17 +91,22 @@ describe('worker input/output contract', () => {
     expect(parsed.output.contentType).toBe('video/mp4')
   })
 
-  it('rejects missing photos, bad URLs and non-Wan frame counts', () => {
-    expect(workerInputSchema.safeParse({ ...sampleInput, inputs: { photos: [] } }).success).toBe(false)
+  it('accepts empty photos for post-processing, rejects > 3 photos, bad URLs and non-Wan frame counts', () => {
+    expect(workerInputSchema.safeParse({ ...sampleInput, capability: 'interpolate', workflowKey: 'rife_interpolate', inputs: { photos: [], sourceClipUrl: 'https://r2.example.com/clip.mp4?sig=1' } }).success).toBe(true)
+    expect(workerInputSchema.safeParse({ ...sampleInput, inputs: { photos: [{ url: 'https://r2.example.com/1.png' }, { url: 'https://r2.example.com/2.png' }, { url: 'https://r2.example.com/3.png' }, { url: 'https://r2.example.com/4.png' }] } }).success).toBe(false)
     expect(workerInputSchema.safeParse({ ...sampleInput, inputs: { photos: [{ url: 'not-a-url' }] } }).success).toBe(false)
     expect(workerInputSchema.safeParse({ ...sampleInput, config: { frames: 120 } }).success).toBe(false)
+    expect(workerInputSchema.safeParse({ ...sampleInput, config: { split_step: 2, identity_weight: 0.8, interp_multiplier: 2 } }).success).toBe(true)
     expect(workerInputSchema.safeParse({ ...sampleInput, capability: 'unknown' }).success).toBe(false)
     expect(workerInputSchema.safeParse({ ...sampleInput, output: { putUrl: 'x', key: 'k' } }).success).toBe(false)
   })
 
-  it('parses the worker response shape', () => {
-    const ok = workerOutputSchema.parse({ ok: true, outputKey: 'renders/u/r/raw.mp4', contentType: 'video/mp4', durationMs: 1000 })
+  it('parses the worker response shape with top-level dimension and fps fields', () => {
+    const ok = workerOutputSchema.parse({ ok: true, outputKey: 'renders/u/r/raw.mp4', contentType: 'video/mp4', width: 480, height: 854, frames: 129, fps: 16, durationMs: 1000, comfyPromptId: 'p1', workflowKey: 'wan22_scene_video' })
     expect(ok.ok).toBe(true)
+    expect(ok.width).toBe(480)
+    expect(ok.fps).toBe(16)
+    expect('params' in workerOutputSchema.shape).toBe(false)
     const failed = workerOutputSchema.parse({ ok: false, error: { code: 'TIMEOUT', message: 'slow', retryable: true } })
     expect(failed.error?.retryable).toBe(true)
   })
@@ -149,6 +154,7 @@ describe('workflow templates + manifest', () => {
       for (const numeric of entry.numeric) {
         expect(entry.defaults, `${key}: numeric ${numeric}`).toHaveProperty(numeric)
         expect(Number.isFinite(Number(entry.defaults[numeric])), `${key}: ${numeric} is numeric`).toBe(true)
+        expect(workerConfigSchema.shape, `${key}: numeric ${numeric} in workerConfigSchema`).toHaveProperty(numeric)
       }
       for (const model of entry.models) {
         expect(model.dir.length).toBeGreaterThan(0)
@@ -201,10 +207,42 @@ describe('workflow templates + manifest', () => {
     expect(filled['37'].inputs.unet_name).toContain('Remix_NSFW_i2v_14b_high_lighting')
   })
 
+  it('exposes multi-photo placeholder aliases and scene defaults matching handler.py', () => {
+    expect(PHOTO_PLACEHOLDER_ALIASES).toEqual({
+      input_image: 'photo_0',
+      ref_image: 'photo_0',
+      source_image: 'photo_0',
+      ref_image_2: 'photo_1',
+      ref_image_3: 'photo_2',
+      photo_0: 'photo_0',
+      photo_1: 'photo_1',
+      photo_2: 'photo_2',
+    })
+    for (const key of ['wan22_scene_video', 'wan22_remix_v3_scene_video']) {
+      const entry = getWorkflowEntry(key)
+      expect(entry.defaults).toHaveProperty('ref_image_2')
+      expect(entry.defaults).toHaveProperty('ref_image_3')
+    }
+    const handlerPy = readFileSync(join(process.cwd(), 'worker', 'handler.py'), 'utf8')
+    for (const alias of Object.keys(PHOTO_PLACEHOLDER_ALIASES)) expect(handlerPy).toContain(`"${alias}"`)
+    expect(handlerPy).not.toContain('"params":')
+  })
+
+  it('defines upscale_real_esrgan as an MP4 video workflow with VHS nodes', () => {
+    const entry = getWorkflowEntry('upscale_real_esrgan')
+    expect(entry.capability).toBe('upscale_1080p')
+    expect(entry.outputType).toBe('video/mp4')
+    expect(entry.required).toEqual(['input_video', 'width', 'height', 'fps'])
+    expect(entry.numeric).toEqual(['width', 'height', 'fps'])
+    const workflow = loadWorkflow(entry.file)
+    expect(workflow['1'].class_type).toBe('VHS_LoadVideo')
+    expect(workflow['5'].class_type).toBe('VHS_VideoCombine')
+  })
+
   it('rejects unknown workflow keys and missing params', () => {
     expect(() => getWorkflowEntry('nope')).toThrow(/Unknown workflow key/)
     expect(() => buildWorkflowParams('nope', {})).toThrow(/Unknown workflow key/)
     const workflow = loadWorkflow('upscale_real_esrgan.json')
-    expect(() => applyWorkflowParams(workflow, { input_image: 'a.png', width: 1080, height: 1920 })).toThrow(/Missing workflow param "model_upscale"/)
+    expect(() => applyWorkflowParams(workflow, { input_video: 'a.mp4', width: 1080, height: 1920, fps: 16 })).toThrow(/Missing workflow param "model_upscale"/)
   })
 })

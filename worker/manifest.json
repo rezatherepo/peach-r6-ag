@@ -20,6 +20,8 @@
         "prompt": "A cinematic, natural scene with soft window light and gentle camera movement.",
         "negative_prompt": "",
         "input_image": "",
+        "ref_image_2": "",
+        "ref_image_3": "",
         "width": 480,
         "height": 854,
         "frames": 129,
@@ -60,6 +62,8 @@
         "prompt": "Intimate cinematic portrait, natural motion, soft window light, gentle camera push-in.",
         "negative_prompt": "",
         "input_image": "",
+        "ref_image_2": "",
+        "ref_image_3": "",
         "width": 480,
         "height": 854,
         "frames": 129,
@@ -154,22 +158,23 @@
       "capability": "upscale_1080p",
       "file": "upscale_real_esrgan.json",
       "engine": "comfyui",
-      "outputType": "image/png",
+      "outputType": "video/mp4",
       "gpu": "24GB (RTX 4090)",
-      "description": "Post step: Real-ESRGAN x2 upscale then Lanczos resize to the clean-tier target (1080x1920 portrait / 1920x1080 landscape).",
+      "description": "Post step: Real-ESRGAN x2 video upscale then Lanczos resize to the clean-tier target (1080x1920 portrait / 1920x1080 landscape).",
       "defaults": {
         "model_upscale": "RealESRGAN_x2plus.pth",
-        "input_image": "",
+        "input_video": "",
         "width": 1080,
         "height": 1920,
+        "fps": 16,
         "output_prefix": "peach/upscaled"
       },
-      "numeric": ["width", "height"],
-      "required": ["input_image", "width", "height"],
+      "numeric": ["width", "height", "fps"],
+      "required": ["input_video", "width", "height", "fps"],
       "models": [
         { "dir": "upscale_models", "file": "RealESRGAN_x2plus.pth", "source": "xinntao/Real-ESRGAN" }
       ],
-      "customNodes": []
+      "customNodes": ["ComfyUI-VideoHelperSuite (VHS_LoadVideo, VHS_VideoCombine)"]
     },
     "rife_interpolate": {
       "capability": "interpolate",

@@ -29,6 +29,17 @@ export const WORKFLOW_KEYS = Object.keys(WORKER_MANIFEST.workflows)
 export const PLACEHOLDER_PATTERN = /\{\{([a-z0-9_]+)\}\}/g
 export const PLACEHOLDER_FULL = /^\{\{([a-z0-9_]+)\}\}$/
 
+export const PHOTO_PLACEHOLDER_ALIASES = {
+  input_image: 'photo_0',
+  ref_image: 'photo_0',
+  source_image: 'photo_0',
+  ref_image_2: 'photo_1',
+  ref_image_3: 'photo_2',
+  photo_0: 'photo_0',
+  photo_1: 'photo_1',
+  photo_2: 'photo_2',
+} as const
+
 export type WorkflowNode = { class_type: string; inputs: Record<string, unknown>; _meta?: { title?: string } }
 export type ComfyWorkflow = Record<string, WorkflowNode>
 

@@ -6,6 +6,8 @@ import { Check, Copy, Gift, Mail, MessageCircle } from 'lucide-react'
 import { Footer, Navbar } from '@/components/peach-ui'
 import { flags } from '@/lib/flags'
 import { track } from '@/lib/analytics'
+import { useUser } from '@/lib/user-context'
+import { SignInRequired } from '@/components/sign-in-required'
 
 const invited = [
   { name: 'Jamie R.', status: 'First render', earned: true },
@@ -13,8 +15,10 @@ const invited = [
   { name: 'Taylor K.', status: 'Invited', earned: false },
 ]
 export default function InvitePage() {
+  const { signedIn } = useUser()
   const [copied, setCopied] = useState(false)
   const [toast, setToast] = useState('')
+  if (!signedIn) return <SignInRequired title="Sign in to invite friends" note="Sign in to see your referral link and bonus Peaches." />
   if (!flags.inviteProgram) return <main><Navbar/><section className="mx-auto max-w-2xl px-5 py-40 text-center"><h1 className="text-3xl font-semibold">Invites are taking a break</h1><Link href="/" className="mt-5 inline-block underline">Back to Explore</Link></section><Footer/></main>
   const referral = 'https://peach.studio/invite/ALEX100'
   const copy = async () => { await navigator.clipboard?.writeText(referral); setCopied(true); setToast('Referral link copied'); track('invite_copied'); window.setTimeout(() => { setCopied(false); setToast('') }, 2200) }

@@ -70,6 +70,9 @@ export const workerConfigSchema = z.object({
   steps: z.number().int().min(1).max(50).optional(),
   cfg: z.number().min(0).max(20).optional(),
   shift: z.number().min(0).max(20).optional(),
+  split_step: z.number().int().min(1).max(49).optional(),
+  identity_weight: z.number().min(0).max(2).optional(),
+  interp_multiplier: z.number().min(1).max(4).optional(),
 })
 
 export const workerOutputTargetSchema = z.object({
@@ -82,7 +85,7 @@ export const workerInputSchema = z.object({
   workflowKey: z.string().min(1),
   capability: capabilitySchema,
   inputs: z.object({
-    photos: z.array(workerPhotoSchema).min(1).max(3),
+    photos: z.array(workerPhotoSchema).max(3),
     sourceClipUrl: z.string().url().optional(),
     refVideoUrl: z.string().url().optional(),
   }),

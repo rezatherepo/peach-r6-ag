@@ -1,19 +1,23 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { sanitizePhotos, seedPhotos, type SavedPhoto } from '@/lib/storage-sanitize'
 
-export type SavedPhoto = { id: string; name: string; tint: string; addedAt: string; consentConfirmed: boolean; usedIn: number }
-const seeds: SavedPhoto[] = [
-  { id: 'photo-portrait-one', name: 'Portrait one', tint: '#e8c1ad', addedAt: '2026-12-18T10:00:00.000Z', consentConfirmed: true, usedIn: 3 },
-  { id: 'photo-portrait-two', name: 'Portrait two', tint: '#c5d1cb', addedAt: '2026-12-19T10:00:00.000Z', consentConfirmed: true, usedIn: 1 },
-  { id: 'photo-portrait-three', name: 'Portrait three', tint: '#ddcadd', addedAt: '2026-12-20T10:00:00.000Z', consentConfirmed: true, usedIn: 0 },
-]
+export type { SavedPhoto }
+
+const seeds = seedPhotos
 type PhotoStore = { photos: SavedPhoto[]; addPhoto: (name: string, tint?: string) => SavedPhoto; removePhoto: (id: string) => void; markUsed: (id: string) => void; confirmPhoto: (id: string) => void }
 const Context = createContext<PhotoStore | null>(null)
 export function PhotosProvider({ children }: { children: React.ReactNode }) {
   const [photos, setPhotos] = useState(seeds)
   const [hydrated, setHydrated] = useState(false)
-  useEffect(() => { try { const saved = localStorage.getItem('peach-studio-photos-v1'); if (saved) { const parsed = JSON.parse(saved); if (Array.isArray(parsed)) setPhotos(parsed) } } catch { localStorage.removeItem('peach-studio-photos-v1') } setHydrated(true) }, [])
+  useEffect(() => {
+    try { const saved = localStorage.getItem('peach-studio-photos-v1'); if (saved) setPhotos(sanitizePhotos(JSON.parse(saved))) } catch { localStorage.removeItem('peach-studio-photos-v1') }
+    const reset = () => setPhotos(seeds)
+    window.addEventListener('peach-reset-demo', reset)
+    setHydrated(true)
+    return () => window.removeEventListener('peach-reset-demo', reset)
+  }, [])
   useEffect(() => { if (hydrated) localStorage.setItem('peach-studio-photos-v1', JSON.stringify(photos)) }, [photos, hydrated])
   const addPhoto = useCallback((name: string, tint = '#e8c1ad') => { const photo: SavedPhoto = { id: `photo-${Date.now()}`, name: name.trim() || 'My photo', tint, addedAt: new Date().toISOString(), consentConfirmed: false, usedIn: 0 }; setPhotos(current => [photo, ...current]); return photo }, [])
   const removePhoto = useCallback((id: string) => setPhotos(current => current.filter(photo => photo.id !== id)), [])

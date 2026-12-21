@@ -4,7 +4,7 @@ Contract (see lib/providers/types.ts + worker/README.md):
 
   input  = { workflowKey, capability, inputs: { photos: [{url, role}], sourceClipUrl?, refVideoUrl? },
              prompt?, negativePrompt?, config?, output: { putUrl, key, contentType } }
-  output = { ok: true, outputKey, contentType, durationMs, comfyPromptId, workflowKey, params }
+  output = { ok: true, outputKey, contentType, width?, height?, frames?, fps?, durationMs, comfyPromptId, workflowKey }
          | { ok: false, error: { code, message, retryable }, durationMs }
 
 The handler downloads the signed input URLs, uploads them into ComfyUI's input
@@ -35,6 +35,17 @@ REQUEST_TIMEOUT = int(os.environ.get("PEACH_HTTP_TIMEOUT_SECONDS", "300"))
 COMFY_TIMEOUT = int(os.environ.get("COMFY_TIMEOUT_SECONDS", "1200"))
 COMFY_POLL_INTERVAL = float(os.environ.get("COMFY_POLL_INTERVAL_SECONDS", "2"))
 COMFY_INPUT_SUBFOLDER = os.environ.get("COMFY_INPUT_SUBFOLDER", "peach")
+PHOTO_PLACEHOLDER_ALIASES = (
+    ("input_image", "photo_0"),
+    ("ref_image", "photo_0"),
+    ("source_image", "photo_0"),
+    ("ref_image_2", "photo_1"),
+    ("ref_image_3", "photo_2"),
+    ("photo_0", "photo_0"),
+    ("photo_1", "photo_1"),
+    ("photo_2", "photo_2"),
+)
+PHOTO_REQUIRED_KEYS = {placeholder for placeholder, _ in PHOTO_PLACEHOLDER_ALIASES}
 
 
 class WorkerError(Exception):
@@ -131,9 +142,7 @@ def build_params(entry: dict[str, Any], job_input: dict[str, Any], media: dict[s
 
     uploads = job_input.get("_uploads") or {}
     for placeholder, default_key in (
-        ("input_image", "photo_0"),
-        ("ref_image", "photo_0"),
-        ("source_image", "photo_0"),
+        *PHOTO_PLACEHOLDER_ALIASES,
         ("ref_video", "ref_video"),
         ("input_video", "input_video"),
     ):
@@ -221,17 +230,21 @@ def fetch_output(filename: str, subfolder: str, folder_type: str) -> tuple[bytes
     return response.content, content_type
 
 
-def put_to_storage(put_url: str, content: bytes, content_type: str) -> None:
-    response = requests.put(put_url, data=content, headers={"Content-Type": content_type}, timeout=REQUEST_TIMEOUT)
+def put_to_storage(output: dict[str, Any], content: bytes, fallback_content_type: str = "application/octet-stream") -> str:
+    content_type = str(output.get("contentType") or fallback_content_type or "application/octet-stream")
+    response = requests.put(output["putUrl"], data=content, headers={"Content-Type": content_type}, timeout=REQUEST_TIMEOUT)
     if response.status_code not in (200, 201, 204):
         raise WorkerError("OUTPUT_UPLOAD_FAILED", f"PUT to storage failed ({response.status_code}): {response.text[:200]}", retryable=True)
+    return content_type
 
 
-def upload_inputs(job_input: dict[str, Any], workdir: Path) -> dict[str, str]:
+def upload_inputs(job_input: dict[str, Any], workdir: Path, entry: dict[str, Any] | None = None) -> dict[str, str]:
     """Download every signed input URL and push it into ComfyUI. Returns placeholder -> ComfyUI file name."""
     inputs = job_input.get("inputs") or {}
     photos = inputs.get("photos") or []
-    if not photos:
+    required = set((entry or {}).get("required") or [])
+    requires_photo = True if entry is None else any(req in PHOTO_REQUIRED_KEYS or req.startswith("photo_") for req in required)
+    if not photos and requires_photo:
         raise WorkerError("BAD_INPUT", "inputs.photos must contain at least one signed URL")
     uploads: dict[str, str] = {}
     for index, photo in enumerate(photos[:3]):
@@ -253,6 +266,11 @@ def upload_inputs(job_input: dict[str, Any], workdir: Path) -> dict[str, str]:
         uploads["input_video"] = upload_to_comfy(path, "video")
     elif "ref_video" in uploads and "input_video" not in uploads:
         uploads["input_video"] = uploads["ref_video"]
+
+    if "input_video" in required and "input_video" not in uploads:
+        raise WorkerError("BAD_INPUT", "inputs.sourceClipUrl is required")
+    if "ref_video" in required and "ref_video" not in uploads:
+        raise WorkerError("BAD_INPUT", "inputs.refVideoUrl is required")
     return uploads
 
 
@@ -270,7 +288,7 @@ def handler(job: dict[str, Any]) -> dict[str, Any]:
             raise WorkerError("BAD_INPUT", "output.putUrl and output.key are required")
 
         with tempfile.TemporaryDirectory(prefix="peach-job-") as tmp:
-            uploads = upload_inputs(job_input, Path(tmp))
+            uploads = upload_inputs(job_input, Path(tmp), entry)
             job_with_uploads = {**job_input, "_uploads": uploads}
             params = build_params(entry, job_with_uploads, uploads)
             workflow = load_workflow(entry)
@@ -278,18 +296,23 @@ def handler(job: dict[str, Any]) -> dict[str, Any]:
             prompt_id = queue_prompt(filled)
             history = wait_for_history(prompt_id)
             filename, subfolder, folder_type = first_output(history)
-            content, content_type = fetch_output(filename, subfolder, folder_type)
-            put_to_storage(output["putUrl"], content, content_type)
+            content, view_content_type = fetch_output(filename, subfolder, folder_type)
+            content_type = put_to_storage(output, content, view_content_type)
 
-        return {
+        result: dict[str, Any] = {
             "ok": True,
             "outputKey": output["key"],
             "contentType": content_type,
             "durationMs": int((time.time() - started) * 1000),
             "comfyPromptId": prompt_id,
             "workflowKey": workflow_key,
-            "params": {key: params[key] for key in ("width", "height", "frames", "fps", "seed", "steps", "cfg") if key in params},
         }
+        for key in ("width", "height", "frames"):
+            if key in params:
+                result[key] = int(coerce_number(params[key]))
+        if "fps" in params:
+            result["fps"] = coerce_number(params["fps"])
+        return result
     except WorkerError as exc:
         return {"ok": False, "error": {"code": exc.code, "message": exc.message, "retryable": exc.retryable}, "durationMs": int((time.time() - started) * 1000)}
     except Exception as exc:  # noqa: BLE001 - surface any unexpected failure to the orchestrator

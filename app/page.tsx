@@ -30,7 +30,7 @@ export default function Home() {
    const matchCategory=category==='All'||(category==='New'?scene.isNew:category==='Try free'?scene.isTryFree:scene.categories.includes(category)||scene.cast===category)
    const matchLength=length==='All'||scene.durationSeconds===Number(length)
    const matchCast=cast==='All'||scene.cast===cast
-   const matchPlan=!onlyIncluded||scene.requiredPlan===plan
+   const matchPlan=!onlyIncluded||plan!=='Starter'||scene.requiredPlan==='Starter'
    return matchCategory&&matchLength&&matchCast&&matchPlan
   })
   return result.sort((a,b)=>sort==='Popular'?b.popularity-a.popularity:sort==='Newest'?Number(b.isNew)-Number(a.isNew):((a.durationSeconds===8?200:400)-(b.durationSeconds===8?200:400)))

@@ -8,13 +8,14 @@ import { scenes } from '@/lib/data'
 import { useUser } from '@/lib/user-context'
 import { useRenders } from '@/lib/renders-context'
 import { readEvents } from '@/lib/analytics'
+import { SignInRequired } from '@/components/sign-in-required'
 
 const sections = ['Overview', 'Scenes', 'Jobs', 'Events', 'Moderation', 'Settings'] as const
 export default function Admin() {
   const [section, setSection] = useState<(typeof sections)[number]>('Overview')
   const [events, setEvents] = useState<ReturnType<typeof readEvents>>([])
   const [toast, setToast] = useState('')
-  const { peaches, plan, add } = useUser()
+  const { peaches, plan, role, signedIn, add } = useUser()
   const { renders, updateRender } = useRenders()
   useEffect(() => setEvents(readEvents().reverse()), [])
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200) }
@@ -28,6 +29,22 @@ export default function Admin() {
   const restore = (id: string) => {
     updateRender(id, { status: 'processing', progress: 0 })
     notify('Render restored to the queue')
+  }
+  if (!signedIn) return <SignInRequired title="Sign in to continue" note="Sign in with an operator account to access the operator console." />
+  if (role !== 'operator') {
+    return (
+      <main className="min-h-screen bg-background">
+        <Navbar />
+        <section className="mx-auto grid min-h-[60vh] max-w-xl place-items-center px-5 py-28 text-center">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight">Operators only</h1>
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">This console is limited to Peach Studio operators.</p>
+            <Link href="/library" className="mt-6 inline-flex min-h-11 items-center rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover">Back to Library</Link>
+          </div>
+        </section>
+        <Footer />
+      </main>
+    )
   }
   return <main className="min-h-screen bg-background"><Navbar/><div className="mx-auto max-w-[1280px] px-5 pb-16 pt-28 md:px-8 md:pt-32"><div className="flex flex-col gap-8 md:flex-row"><aside className="md:w-56 md:shrink-0"><p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">Workspace</p><nav aria-label="Operator sections" className="mt-3 flex gap-2 overflow-x-auto md:flex-col">{sections.map((label, index) => { const Icon = [Activity, Clapperboard, Video, Activity, RotateCcw, Settings2][index]; return <button key={label} aria-pressed={section === label} onClick={() => setSection(label)} className={`flex shrink-0 items-center gap-2 min-h-11 rounded-xl px-3 py-2.5 text-left text-sm ${section === label ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted'}`}><Icon className="size-4"/>{label}</button> })}</nav><Link href="/" className="mt-5 inline-flex min-h-11 items-center gap-2 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5"/>Back to studio</Link></aside><section className="min-w-0 flex-1"><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs text-muted-foreground">Peach Studio · Operator console</p><h1 className="mt-1 text-3xl font-semibold tracking-[-.05em]">{section}</h1></div><span className="rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground">Operator view</span></div>
     {section === 'Overview' && <div className="mt-7 grid gap-4 sm:grid-cols-3">{[['Active renders', String(renders.filter(item => item.status === 'processing').length)], ['Scenes available', String(scenes.length)], ['Peaches issued', '24,000']].map(([label, value]) => <div key={label} className="rounded-2xl border border-border bg-card p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-3 text-3xl font-semibold">{value}</p></div>)}</div>}
