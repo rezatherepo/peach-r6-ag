@@ -5,11 +5,19 @@ import { z } from 'zod'
  *
  * FaceFusion's `extract_source_face()` silently takes the largest face when
  * multiple faces appear in a source image, and skips photos with zero faces.
- * Enforce exact slot counts (Solo=1, Duo=2, Trio=3) and face_count===1 before
- * submitting a render job.
+ * Enforce exact slot counts (Solo=1, Duo=2, Trio=3), face_count===1, and
+ * minimum quality/size before submitting a render job.
+ *
+ * TODO(Phase 8): wire validateSwapPhotos() into the render-submit route
+ * (app/api/renders/route.ts) once created; currently unit-tested standalone.
  */
 
 export type SwapCast = 'Solo' | 'Duo' | 'Trio'
+
+/** Minimum accepted face quality score (0..1 detector/quality metric). */
+export const LOW_QUALITY_MIN_SCORE = 0.5
+/** Minimum accepted face shortest side in pixels for crisp HyperSwap results. */
+export const LOW_QUALITY_MIN_FACE_PX = 128
 
 export const REQUIRED_SLOTS_BY_CAST: Record<SwapCast, number> = {
   Solo: 1,
@@ -22,6 +30,8 @@ export const swapPhotoRecordSchema = z.object({
   status: z.enum(['uploading', 'processing', 'ready', 'rejected', 'deleted']),
   faceCount: z.number().int().nullable(),
   rejectReason: z.string().nullable().optional(),
+  qualityScore: z.number().min(0).max(1).nullable().optional(),
+  faceSizePx: z.number().min(0).nullable().optional(),
 })
 
 export type SwapPhotoRecord = z.infer<typeof swapPhotoRecordSchema>
@@ -138,6 +148,34 @@ export function validateSwapPhotos(
           status: 422,
           code: 'MULTIPLE_FACES',
           error: `Photo in slot ${slotIndex + 1} contains ${photo.faceCount} faces. Upload a photo with exactly one clear face.`,
+          slotIndex,
+          photoId: photo.id,
+        }
+      }
+      if (
+        photo.qualityScore !== undefined &&
+        photo.qualityScore !== null &&
+        photo.qualityScore < LOW_QUALITY_MIN_SCORE
+      ) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'LOW_QUALITY',
+          error: `Photo in slot ${slotIndex + 1} quality score ${photo.qualityScore.toFixed(2)} is below minimum ${LOW_QUALITY_MIN_SCORE}.`,
+          slotIndex,
+          photoId: photo.id,
+        }
+      }
+      if (
+        photo.faceSizePx !== undefined &&
+        photo.faceSizePx !== null &&
+        photo.faceSizePx < LOW_QUALITY_MIN_FACE_PX
+      ) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'LOW_QUALITY',
+          error: `Photo in slot ${slotIndex + 1} face size ${Math.round(photo.faceSizePx)}px is below minimum ${LOW_QUALITY_MIN_FACE_PX}px.`,
           slotIndex,
           photoId: photo.id,
         }

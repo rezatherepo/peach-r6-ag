@@ -85,8 +85,8 @@ def _dir_size_bytes(path: Path) -> int:
 
 def _normalize_photo_slot(slot: PhotoSlot) -> list[str]:
     if isinstance(slot, (str, Path)):
-        return [str(slot)]
-    paths = [str(p) for p in slot]
+        return [str(Path(slot).resolve())]
+    paths = [str(Path(p).resolve()) for p in slot]
     if not paths:
         raise ValueError("Empty source photo slot.")
     return paths
@@ -269,7 +269,12 @@ def _paste_cropped_swap(
 def _composite_masked_swap(
     base_frames_dir: Path, swapped_video_path: Path, mask_video_path: Path
 ) -> None:
-    """Alpha-blend actor i's swapped frames onto the lossless base stack in-place."""
+    """Alpha-blend actor i's swapped frames onto the lossless base stack in-place.
+
+    Uses only the un-darkened interior of the input mask (gray >= 245, eroded
+    and re-feathered inward) so feathered black pixels from `_apply_mask_to_frames`
+    never bleed back as a dark premultiplied-alpha halo ring.
+    """
     import cv2  # type: ignore
     import numpy as np  # type: ignore
 
@@ -277,6 +282,7 @@ def _composite_masked_swap(
     cap_mk = cv2.VideoCapture(str(mask_video_path))
     if not cap_sw.isOpened() or not cap_mk.isOpened():
         raise RuntimeError("Failed to open swapped video or mask video for compositing.")
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
     try:
         for frame_file in sorted(base_frames_dir.glob("*.png")):
             ok_s, sw_frame = cap_sw.read()
@@ -291,7 +297,10 @@ def _composite_masked_swap(
             gray = cv2.cvtColor(mk_bgr, cv2.COLOR_BGR2GRAY)
             if gray.shape[:2] != base.shape[:2]:
                 gray = cv2.resize(gray, (base.shape[1], base.shape[0]))
-            alpha = (gray.astype(np.float32) / 255.0)[..., None]
+            inner = (gray >= 245).astype(np.uint8) * 255
+            inner = cv2.erode(inner, kernel, iterations=2)
+            inner = cv2.GaussianBlur(inner, (31, 31), 0)
+            alpha = (inner.astype(np.float32) / 255.0)[..., None]
             blended = sw_frame.astype(np.float32) * alpha + base.astype(np.float32) * (1.0 - alpha)
             cv2.imwrite(str(frame_file), np.clip(blended, 0, 255).astype(np.uint8))
     finally:
@@ -315,6 +324,7 @@ class _FaceFusion371Adapter:
         variant: str,
         pixel_boost: str,
         selector_mode: str,
+        execution_provider: str = "cuda",
         ref_frame: int = 0,
         ref_pos: int = 0,
         ref_distance: float = 0.3,
@@ -328,7 +338,7 @@ class _FaceFusion371Adapter:
             "--processors",
             "face_swapper",
             "--execution-providers",
-            "cuda",
+            execution_provider,
             "--face-swapper-model",
             variant,
             "--face-swapper-pixel-boost",
@@ -397,7 +407,7 @@ def _load_metadata(meta_input: Union[str, Path, dict[str, Any]]) -> tuple[dict[s
     if isinstance(meta_input, dict):
         return meta_input, None
     p = Path(meta_input)
-    return json.loads(p.read_text(encoding="utf-8")), p.parent
+    return json.loads(p.read_text(encoding="utf-8-sig")), p.parent
 
 
 def swap(
@@ -411,6 +421,7 @@ def swap(
     pixel_boost: str = DEFAULT_PIXEL_BOOST,
     tracker_score: float = DEFAULT_TRACKER_SCORE,
     ref_distance: Optional[float] = None,
+    execution_provider: str = "cuda",
     keep_temp: bool = False,
 ) -> SwapResult:
     """Swap 1, 2, or 3 user photo slots onto a template MP4.
@@ -418,7 +429,7 @@ def swap(
     `source_photos`: `[photo_A]`, `[photo_A, photo_B]`, or `[photo_A, photo_B, photo_C]`.
     Each slot may also be a list of 2+ photos for native embedding averaging.
     """
-    tpl = Path(template_path)
+    tpl = Path(template_path).resolve()
     meta, meta_dir = _load_metadata(template_metadata)
     actors = meta.get("actors", [])
     if not (1 <= len(source_photos) <= 3):
@@ -428,7 +439,7 @@ def swap(
             f"Provided {len(source_photos)} photo slots but template metadata defines {len(actors)} actor(s)."
         )
 
-    out_path = Path(output_path) if output_path else tpl.with_name(f"{tpl.stem}_swapped.mp4")
+    out_path = (Path(output_path) if output_path else tpl.with_name(f"{tpl.stem}_swapped.mp4")).resolve()
     adapter = _FaceFusion371Adapter()
     t_total = time.perf_counter()
     work_dir = Path(tempfile.mkdtemp(prefix="peach_swap_"))
@@ -479,6 +490,7 @@ def swap(
                     variant=actor_variant,
                     pixel_boost=pixel_boost,
                     selector_mode="one",  # single isolated face inside mask!
+                    execution_provider=execution_provider,
                     tracker_score=tracker_score,
                 )
                 commands.append(cmd)
@@ -514,6 +526,7 @@ def swap(
                     variant=actor_variant,
                     pixel_boost=pixel_boost,
                     selector_mode="one",
+                    execution_provider=execution_provider,
                     tracker_score=tracker_score,
                 )
                 commands.append(cmd)
@@ -539,6 +552,7 @@ def swap(
                 variant=chosen_variant,
                 pixel_boost=pixel_boost,
                 selector_mode="one",
+                execution_provider=execution_provider,
                 tracker_score=tracker_score,
             )
             commands.append(cmd)
@@ -562,6 +576,7 @@ def swap(
                     variant=actor_variant,
                     pixel_boost=pixel_boost,
                     selector_mode="reference",
+                    execution_provider=execution_provider,
                     ref_frame=int(actor.get("ref_frame", 0)),
                     ref_pos=int(actor.get("ref_pos", 0)),
                     ref_distance=dist,

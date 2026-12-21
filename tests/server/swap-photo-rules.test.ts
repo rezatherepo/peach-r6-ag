@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { validateSwapPhotos, type SwapPhotoRecord } from '@/lib/server/swap-photo-rules'
+import {
+  LOW_QUALITY_MIN_FACE_PX,
+  LOW_QUALITY_MIN_SCORE,
+  validateSwapPhotos,
+  type SwapPhotoRecord,
+} from '@/lib/server/swap-photo-rules'
 
 const good = (id: string): SwapPhotoRecord => ({
   id,
   status: 'ready',
   faceCount: 1,
   rejectReason: null,
+  qualityScore: 0.9,
+  faceSizePx: 256,
 })
 
 describe('validateSwapPhotos (422 rules)', () => {
@@ -63,6 +70,26 @@ describe('validateSwapPhotos (422 rules)', () => {
     if (!uploading.ok) {
       expect(uploading.status).toBe(422)
       expect(uploading.code).toBe('PHOTO_NOT_READY')
+    }
+  })
+
+  it('returns 422 LOW_QUALITY when qualityScore or faceSizePx is below named thresholds', () => {
+    const lowScore = validateSwapPhotos('Solo', [
+      [{ ...good('a'), qualityScore: LOW_QUALITY_MIN_SCORE - 0.01 }],
+    ])
+    expect(lowScore.ok).toBe(false)
+    if (!lowScore.ok) {
+      expect(lowScore.status).toBe(422)
+      expect(lowScore.code).toBe('LOW_QUALITY')
+    }
+
+    const tinyFace = validateSwapPhotos('Solo', [
+      [{ ...good('a'), faceSizePx: LOW_QUALITY_MIN_FACE_PX - 1 }],
+    ])
+    expect(tinyFace.ok).toBe(false)
+    if (!tinyFace.ok) {
+      expect(tinyFace.status).toBe(422)
+      expect(tinyFace.code).toBe('LOW_QUALITY')
     }
   })
 })

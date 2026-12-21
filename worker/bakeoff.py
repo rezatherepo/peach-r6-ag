@@ -172,11 +172,35 @@ def _save_side_by_side(before_mp4: Path, after_mp4: Path, out_png: Path, frame_i
         cap_a.release()
 
 
-def _run_smoke(manifest: dict[str, Any], out_dir: Path) -> int:
+def _check_preconditions(manifest: dict[str, Any], smoke: bool) -> list[str]:
+    """Return missing input checklist items so failures exit cleanly before GPU spend."""
+    missing: list[str] = []
+    clips = manifest.get("clips", [])
+    if not clips:
+        missing.append("manifest.clips is empty")
+        return missing
+    targets = [clips[0]] if smoke else clips
+    for clip in targets:
+        cid = clip.get("id", "<unnamed>")
+        for key in ("template", "metadata"):
+            p = clip.get(key)
+            if not p or not Path(p).exists():
+                missing.append(f"[{cid}] missing {key}: {p}")
+        for si, slot in enumerate(clip.get("photos", [])):
+            for pp in slot:
+                if not Path(pp).exists():
+                    missing.append(f"[{cid}] missing source photo slot {si + 1}: {pp}")
+        for pp in clip.get("profile_2photo_extra", []):
+            if not Path(pp).exists():
+                missing.append(f"[{cid}] missing profile_2photo_extra: {pp}")
+    return missing
+
+
+def _run_smoke(manifest: dict[str, Any], out_dir: Path, execution_provider: str = "cuda") -> int:
     """Phase A: compare (a) mask_first blackout, (b) mask_crop, (c) unmasked_one."""
     clip = manifest["clips"][0]
     gpu_hr = float(manifest.get("gpu_hourly_usd", 0.34))
-    meta = json.loads(Path(clip["metadata"]).read_text(encoding="utf-8"))
+    meta = json.loads(Path(clip["metadata"]).read_text(encoding="utf-8-sig"))
     ref_frame = int(meta["actors"][0]["ref_frame"])
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -195,6 +219,7 @@ def _run_smoke(manifest: dict[str, Any], out_dir: Path) -> int:
             mode=mode,  # type: ignore[arg-type]
             variant="hyperswap_1c_256",
             pixel_boost="512x512",
+            execution_provider=execution_provider,
         )
         _save_side_by_side(Path(clip["template"]), out_mp4, out_dir / f"smoke_{label}_sbs.png", ref_frame)
         metrics = _evaluate_clip(out_mp4, clip["photos"], meta)
@@ -202,6 +227,7 @@ def _run_smoke(manifest: dict[str, Any], out_dir: Path) -> int:
             {
                 "variant_label": label,
                 "mode": mode,
+                "execution_provider": execution_provider,
                 "startup_ms": res.startup_ms,
                 "per_actor_ms": res.per_actor_ms,
                 "total_ms": res.total_ms,
@@ -221,17 +247,27 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--smoke", action="store_true", help="Phase A: run Solo variants a/b/c only")
+    parser.add_argument("--provider", default="cuda", choices=["cuda", "cpu"], help="ONNX execution provider")
     args = parser.parse_args(argv)
 
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    if not args.manifest.exists():
+        print(f"PRECONDITION FAILED: manifest not found: {args.manifest}", file=sys.stderr)
+        return 2
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
+    missing = _check_preconditions(manifest, smoke=args.smoke)
+    if missing:
+        print("PRECONDITION CHECK FAILED — missing inputs:", file=sys.stderr)
+        for item in missing:
+            print(f"  [ ] {item}", file=sys.stderr)
+        return 2
     if args.smoke:
-        return _run_smoke(manifest, args.out)
+        return _run_smoke(manifest, args.out, execution_provider=args.provider)
     gpu_hr = float(manifest.get("gpu_hourly_usd", 1.39))
     args.out.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
 
     for clip in manifest["clips"]:
-        meta = json.loads(Path(clip["metadata"]).read_text(encoding="utf-8"))
+        meta = json.loads(Path(clip["metadata"]).read_text(encoding="utf-8-sig"))
         modes = ["mask_first", "embedding_ref"] if clip["kind"] == "trio" else ["mask_first"]
         for mode in modes:
             for variant in VARIANTS:
