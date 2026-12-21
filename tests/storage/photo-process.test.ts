@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
@@ -5,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import {
+  FACE_MODEL_SPEC,
   createFileBackedFaceDetector,
   evaluateFaceDetection,
   probeReferenceVideo,
@@ -147,6 +149,46 @@ describe('face detection rules and missing-model handling', () => {
     if (!result.ok) return
     expect(result.face.status).toBe('ready')
   })
+
+  it.skipIf(!existsSync(FACE_MODEL_SPEC.defaultPath))(
+    'detects exactly 1 face on sample-portrait.jpg and 0 faces on a plain gradient using live YuNet ONNX',
+    async () => {
+      const detector = createFileBackedFaceDetector(FACE_MODEL_SPEC.defaultPath)
+      const sample = readFileSync(join(process.cwd(), 'public', 'samples', 'sample-portrait.jpg'))
+      const sampleProcessed = await processPhotoBuffer(sample, { detector })
+      expect(sampleProcessed.ok).toBe(true)
+      if (!sampleProcessed.ok) return
+      expect(sampleProcessed.face.status).toBe('ready')
+      if (sampleProcessed.face.status === 'ready') {
+        expect(sampleProcessed.face.faceCount).toBe(1)
+        expect(sampleProcessed.face.faceScore).toBeGreaterThanOrEqual(0.6)
+        expect(sampleProcessed.face.faceBox.w).toBeGreaterThan(100)
+        expect(sampleProcessed.face.faceBox.h).toBeGreaterThan(100)
+      }
+
+      // Negative fixture: smooth horizontal gradient (no face)
+      const width = 640
+      const height = 800
+      const gradRaw = Buffer.alloc(width * height * 3)
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 3
+          gradRaw[i] = Math.round((x / width) * 255)
+          gradRaw[i + 1] = Math.round((y / height) * 255)
+          gradRaw[i + 2] = 128
+        }
+      }
+      const gradientJpeg = await sharp(gradRaw, { raw: { width, height, channels: 3 } }).jpeg({ quality: 90 }).toBuffer()
+      const gradProcessed = await processPhotoBuffer(gradientJpeg, { detector })
+      expect(gradProcessed.ok).toBe(true)
+      if (!gradProcessed.ok) return
+      expect(gradProcessed.face.status).toBe('rejected')
+      if (gradProcessed.face.status === 'rejected') {
+        expect(gradProcessed.face.rejectReason).toBe('no_face')
+        expect(gradProcessed.face.faceCount).toBe(0)
+      }
+    },
+  )
 })
 
 describe('reference video ffprobe validation', () => {

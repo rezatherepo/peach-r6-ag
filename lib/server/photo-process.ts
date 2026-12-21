@@ -42,23 +42,159 @@ export interface FaceDetector {
   detect(image: Buffer, width: number, height: number): Promise<FaceDetectionResult>
 }
 
+const YUNET_INPUT_SIZE = 640
+const YUNET_STRIDES = [8, 16, 32] as const
+const YUNET_SCORE_THRESHOLD = 0.6
+const YUNET_NMS_THRESHOLD = 0.3
+
+type OrtModule = typeof import('onnxruntime-node')
+type OrtSession = import('onnxruntime-node').InferenceSession
+
+const sessionCache = new Map<string, Promise<OrtSession>>()
+
+async function loadOrtSession(modelPath: string): Promise<{ ort: OrtModule; session: OrtSession }> {
+  const ort = await import('onnxruntime-node')
+  let pending = sessionCache.get(modelPath)
+  if (!pending) {
+    pending = ort.InferenceSession.create(modelPath)
+    sessionCache.set(modelPath, pending)
+    pending.catch(() => sessionCache.delete(modelPath))
+  }
+  const session = await pending
+  return { ort, session }
+}
+
+function boxIou(a: FaceBox, b: FaceBox): number {
+  const x1 = Math.max(a.x, b.x)
+  const y1 = Math.max(a.y, b.y)
+  const x2 = Math.min(a.x + a.w, b.x + b.w)
+  const y2 = Math.min(a.y + a.h, b.y + b.h)
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1)
+  const areaA = Math.max(0, a.w) * Math.max(0, a.h)
+  const areaB = Math.max(0, b.w) * Math.max(0, b.h)
+  const denom = areaA + areaB - inter
+  return denom <= 0 ? 0 : inter / denom
+}
+
+function nmsFaces(faces: DetectedFace[], iouThreshold: number): DetectedFace[] {
+  const sorted = [...faces].sort((a, b) => b.score - a.score)
+  const kept: DetectedFace[] = []
+  for (const candidate of sorted) {
+    if (kept.every(existing => boxIou(existing.box, candidate.box) < iouThreshold)) {
+      kept.push(candidate)
+    }
+  }
+  return kept
+}
+
+export async function runYunetInference(
+  image: Buffer,
+  imageWidth: number,
+  imageHeight: number,
+  modelPath: string = FACE_MODEL_SPEC.defaultPath,
+  options?: { scoreThreshold?: number; nmsThreshold?: number },
+): Promise<FaceDetectionResult> {
+  if (!existsSync(modelPath)) {
+    return {
+      status: 'model_unavailable',
+      reason: `Face detection model missing at ${modelPath}. Run \`npx tsx scripts/download-models.ts\`.`,
+      modelPath,
+    }
+  }
+
+  let ort: OrtModule
+  let session: OrtSession
+  try {
+    ;({ ort, session } = await loadOrtSession(modelPath))
+  } catch (err) {
+    return {
+      status: 'model_unavailable',
+      reason: `ONNX Runtime could not load YuNet model: ${err instanceof Error ? err.message : String(err)}`,
+      modelPath,
+    }
+  }
+
+  const scoreThreshold = options?.scoreThreshold ?? YUNET_SCORE_THRESHOLD
+  const nmsThreshold = options?.nmsThreshold ?? YUNET_NMS_THRESHOLD
+
+  // Aspect-preserving fit inside 640x640, top-left aligned with bottom/right zero padding (OpenCV FaceDetectorYN layout)
+  const scale = Math.min(YUNET_INPUT_SIZE / imageWidth, YUNET_INPUT_SIZE / imageHeight)
+  const resizedW = Math.max(1, Math.round(imageWidth * scale))
+  const resizedH = Math.max(1, Math.round(imageHeight * scale))
+
+  const { data: rawRgb, info } = await sharp(image)
+    .toColorspace('srgb')
+    .removeAlpha()
+    .resize({ width: resizedW, height: resizedH, fit: 'fill' })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+
+  const planeSize = YUNET_INPUT_SIZE * YUNET_INPUT_SIZE
+  const tensorData = new Float32Array(3 * planeSize)
+  const channels = info.channels
+
+  // Convert HWC RGB -> CHW BGR [0..255] float32 (YuNet expects BGR byte-range floats)
+  for (let y = 0; y < info.height; y++) {
+    const srcRow = y * info.width * channels
+    const dstRow = y * YUNET_INPUT_SIZE
+    for (let x = 0; x < info.width; x++) {
+      const s = srcRow + x * channels
+      const d = dstRow + x
+      tensorData[d] = rawRgb[s + 2] // B
+      tensorData[planeSize + d] = rawRgb[s + 1] // G
+      tensorData[2 * planeSize + d] = rawRgb[s] // R
+    }
+  }
+
+  const inputName = session.inputNames[0] ?? 'input'
+  const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, YUNET_INPUT_SIZE, YUNET_INPUT_SIZE])
+  const outputs = await session.run({ [inputName]: inputTensor })
+
+  const candidates: DetectedFace[] = []
+  for (const stride of YUNET_STRIDES) {
+    const cls = outputs[`cls_${stride}`]?.data as Float32Array | undefined
+    const obj = outputs[`obj_${stride}`]?.data as Float32Array | undefined
+    const bbox = outputs[`bbox_${stride}`]?.data as Float32Array | undefined
+    if (!cls || !obj || !bbox) continue
+
+    const cols = YUNET_INPUT_SIZE / stride
+    const rows = YUNET_INPUT_SIZE / stride
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c
+        const clsScore = Math.min(1, Math.max(0, cls[idx]))
+        const objScore = Math.min(1, Math.max(0, obj[idx]))
+        const score = Math.sqrt(clsScore * objScore)
+        if (score < scoreThreshold) continue
+
+        const cx = (c + bbox[idx * 4 + 0]) * stride
+        const cy = (r + bbox[idx * 4 + 1]) * stride
+        const w = Math.exp(bbox[idx * 4 + 2]) * stride
+        const h = Math.exp(bbox[idx * 4 + 3]) * stride
+
+        const x1 = Math.max(0, Math.min(imageWidth, (cx - w / 2) / scale))
+        const y1 = Math.max(0, Math.min(imageHeight, (cy - h / 2) / scale))
+        const x2 = Math.max(x1, Math.min(imageWidth, (cx + w / 2) / scale))
+        const y2 = Math.max(y1, Math.min(imageHeight, (cy + h / 2) / scale))
+        const bw = Math.round(x2 - x1)
+        const bh = Math.round(y2 - y1)
+        if (bw <= 0 || bh <= 0) continue
+
+        candidates.push({
+          box: { x: Math.round(x1), y: Math.round(y1), w: bw, h: bh },
+          score: Number(score.toFixed(4)),
+        })
+      }
+    }
+  }
+
+  return { status: 'ok', faces: nmsFaces(candidates, nmsThreshold) }
+}
+
 export function createFileBackedFaceDetector(modelPath: string = FACE_MODEL_SPEC.defaultPath): FaceDetector {
   return {
-    async detect() {
-      if (!existsSync(modelPath)) {
-        return {
-          status: 'model_unavailable',
-          reason: `Face detection model missing at ${modelPath}. Run \`npx tsx scripts/download-models.ts\`.`,
-          modelPath,
-        }
-      }
-      // ONNX Runtime native execution is delegated to the GPU/CPU worker in Phase 7-8;
-      // the Next.js server returns a typed model_unavailable state when no JS runtime adapter is bound.
-      return {
-        status: 'model_unavailable',
-        reason: 'YuNet ONNX weights are present on disk; bind an ONNX runtime or worker face detector to score live frames.',
-        modelPath,
-      }
+    async detect(image: Buffer, width: number, height: number) {
+      return runYunetInference(image, width, height, modelPath)
     },
   }
 }
