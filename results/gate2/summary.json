@@ -1,0 +1,95 @@
+{
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "gpu_hourly_usd": 2.69,
+  "wan_generation": {
+    "template": "moem21s8xb",
+    "weight_dtype": "fp8_e4m3fn",
+    "resolution": "720x1280",
+    "length": 121,
+    "fps": 24,
+    "steps": 4,
+    "cfg": 1.0,
+    "shift": 5.0,
+    "high_lora_strength": 2.5,
+    "low_lora_strength": 1.0,
+    "model_download_s": 85.1,
+    "wall_s": 327.37,
+    "peak_vram_mb": 64931,
+    "cost_usd": 0.2446,
+    "probe": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 720,
+          "height": 1280,
+          "r_frame_rate": "24/1",
+          "duration": "5.041667",
+          "nb_frames": "121"
+        }
+      ]
+    }
+  },
+  "template_author": {
+    "width": 720,
+    "height": 1280,
+    "fps": 24.0,
+    "frame_count": 121,
+    "duration_seconds": 5.042,
+    "actor_count": 1,
+    "authoring_warnings": [],
+    "actors": [
+      {
+        "actor_id": "actor_1",
+        "ref_frame": 60,
+        "ref_pos": 0,
+        "bbox": [
+          219,
+          223,
+          680,
+          879
+        ],
+        "face_size_px": 461,
+        "gender_guess": "female",
+        "best_hyperswap_variant": "hyperswap_1c_256",
+        "ref_face_distance": 0.3,
+        "mask_video_path": "masks/actor_1.mp4",
+        "mask_scale": 1.75,
+        "z_order": 0
+      }
+    ]
+  },
+  "swap": {
+    "mode": "mask_crop",
+    "variant": "hyperswap_1c_256",
+    "pixel_boost": "512x512",
+    "source_photo": "templates/gate1/photos/man_b.jpg",
+    "execution_provider": "cuda",
+    "startup_ms": 855,
+    "per_actor_ms": [
+      50076
+    ],
+    "total_ms": 61837,
+    "wall_s": 61.87,
+    "fps": 1.96,
+    "peak_vram_mb": 8146,
+    "peak_disk_mb": 296.9,
+    "cost_usd": 0.0462,
+    "audio_md5_match": null,
+    "audio_note": "n/a (Wan 2.2 output has no audio stream)",
+    "metrics": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6988,
+          "arcface_p10": 0.6885,
+          "orig_actor_sim_mean": 0.2243,
+          "swap_liveness_drop": 0.7757,
+          "flicker_mean": 0.0155
+        }
+      ],
+      "trio_misrouted_frames": 0
+    }
+  }
+}
