@@ -5,6 +5,7 @@ import { STUDIO_EVENTS } from '@/lib/analytics'
 import { cleanUnlockCost, quoteFor } from '@/lib/pricing'
 import { filterAndSortScenes, type CatalogSceneItem, type SceneListFilter } from '@/lib/scenes-query'
 import type { SqlExecutor } from '@/lib/server/ledger'
+import { getMappedTemplateEntry, loadCatalogMap } from '@/lib/server/templates'
 
 export const eventTrackSchema = z.object({
   event: z.enum(STUDIO_EVENTS),
@@ -160,7 +161,27 @@ export async function getPublishedSceneDetail(executor: SqlExecutor, slugOrId: s
     })
     .slice(0, 4)
 
-  return { scene: target, activeVersion, pricing, related }
+  let template: {
+    templateSlug: string
+    actorCount: 1 | 2 | 3
+    availableDurations: Array<'5s' | '8s'>
+    defaultDuration: '5s' | '8s'
+  } | null = null
+  try {
+    const entry = getMappedTemplateEntry(target.slug, loadCatalogMap())
+    if (entry) {
+      template = {
+        templateSlug: entry.templateSlug,
+        actorCount: entry.actorCount,
+        availableDurations: entry.availableDurations,
+        defaultDuration: entry.defaultDuration,
+      }
+    }
+  } catch {
+    template = null
+  }
+
+  return { scene: target, activeVersion, pricing, related, template }
 }
 
 export async function listFeatureFlags(executor: SqlExecutor) {
