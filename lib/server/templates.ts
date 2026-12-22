@@ -176,14 +176,25 @@ export async function resolveTemplateForScene(params: {
   const metadataKey = `${prefix}/metadata.json`
   const posterKey = `${prefix}/poster.jpg`
 
-  let metadata: TemplateMetadata
   const localMetaPath = path.join(repoRoot, 'templates', 'beta', entry.templateSlug, duration, 'metadata.json')
-  if (fs.existsSync(localMetaPath)) {
-    metadata = templateMetadataSchema.parse(JSON.parse(fs.readFileSync(localMetaPath, 'utf8')))
-  } else {
-    const storage = params.r2 ?? getR2Storage()
-    const buf = await storage.getBuffer({ bucket, key: metadataKey })
-    metadata = templateMetadataSchema.parse(JSON.parse(buf.toString('utf8')))
+  const raw = fs.existsSync(localMetaPath)
+    ? fs.readFileSync(localMetaPath, 'utf8')
+    : (await (params.r2 ?? getR2Storage()).getBuffer({ bucket, key: metadataKey })).toString('utf8')
+  let metadata: TemplateMetadata
+  try {
+    metadata = templateMetadataSchema.parse(JSON.parse(raw))
+  } catch {
+    throw new TemplateUnavailableError('Invalid template metadata.')
+  }
+  const approval = metadata.acceptance
+  const accepted = approval?.status === 'pass' ||
+    (approval?.status === 'pass_with_waiver' && approval.waiver?.trim())
+  if (!accepted || !entry.availableDurations.includes(duration) ||
+      metadata.actor_count !== entry.actorCount || metadata.actors.length !== metadata.actor_count ||
+      metadata.actors.some((a, i) => a.actor_id !== `actor_${i + 1}`) ||
+      metadata.authoring_warnings.length || metadata.fps !== 24 ||
+      metadata.frame_count !== (duration === '5s' ? 121 : 193)) {
+    throw new TemplateUnavailableError('Template has not passed release checks.')
   }
 
   const maskKeys = metadata.actors.map(a => `${prefix}/${a.mask_video_path.replace(/^\/+/, '')}`)

@@ -5,7 +5,7 @@
       "templateSlug": "beta-explicit-solo",
       "cast": "Solo",
       "actorCount": 1,
-      "availableDurations": ["5s", "8s"],
+      "availableDurations": ["5s"],
       "defaultDuration": "5s"
     },
     "somewhere-together": {

@@ -4,6 +4,18 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+const route = vi.hoisted(() => ({ user: '', executor: vi.fn() }))
+vi.mock('@/lib/supabase/api-auth', () => ({
+  requireSupabaseConfigured: () => null,
+  requireSupabaseRouteUser: () => ({ ok: true, user: { id: route.user }, applyCookies: (r: Response) => r }),
+}))
+vi.mock('@/lib/server/ledger', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/server/ledger')>(), createPostgresExecutor: route.executor,
+}))
+import { NextRequest } from 'next/server'
+import { GET as sceneGet } from '@/app/api/scenes/[slug]/route'
+import { POST as renderPost } from '@/app/api/renders/route'
+
 vi.mock('server-only', () => ({}))
 
 import { buildCatalogSeedSql } from '@/lib/db/seed'
@@ -30,7 +42,7 @@ import {
   InvalidRenderTransitionError,
   transitionRender,
 } from '@/lib/server/renders/state-machine'
-import { resolveTemplateForScene, TemplateUnavailableError } from '@/lib/server/templates'
+import { loadCatalogMap, resolveTemplateForScene, TemplateUnavailableError } from '@/lib/server/templates'
 import crypto from 'node:crypto'
 
 const SUPABASE_STUBS = `
@@ -117,6 +129,43 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.close()
   })
 
+  it('serves 5s only and rejects 8s before creating a render or hold', async () => {
+    route.executor.mockReturnValue(executor)
+    route.user = await makeUser(db)
+    const photo = await makeReadyPhoto(db, route.user)
+    await db.query('update public.profiles set free_trial_used = true where id=$1', [route.user])
+    await grantPurchase(executor, { userId: route.user, amount: 1000, label: 'pack', providerPaymentId: randomUUID() })
+    const detail = await sceneGet(new NextRequest('http://localhost/api/scenes/soft-focus'),
+      { params: Promise.resolve({ slug: 'soft-focus' }) })
+    expect((await detail.json()).template.availableDurations).toEqual(['5s'])
+    const response = await renderPost(new NextRequest('http://localhost/api/renders', {
+      method: 'POST', body: JSON.stringify({ source: 'scene', sceneSlug: 'soft-focus', durationSeconds: 8,
+        quality: '720p', photoIds: [photo], emailMeWhenReady: false, idempotencyKey: randomUUID() }),
+    }))
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('TEMPLATE_UNAVAILABLE')
+    expect((await db.query('select id from public.renders where user_id=$1', [route.user])).rows).toHaveLength(0)
+    expect((await reconcile(executor, route.user)).balance).toBe(1000)
+  })
+
+  it('fails closed on unapproved, malformed or mismatched remote metadata', async () => {
+    const sceneSlug = 'soft-focus'
+    const { metadata } = await resolveTemplateForScene({ sceneSlug })
+    const catalogMap = loadCatalogMap()
+    catalogMap.mappings[sceneSlug].templateSlug = 'remote-fixture'
+    for (const change of [
+      { acceptance: undefined }, { acceptance: { status: 'fail_haze' } },
+      { acceptance: { status: 'pass_with_waiver', waiver: ' ' } },
+      { actor_count: 2 }, { actors: [...metadata.actors, ...metadata.actors] },
+      { actors: [{ ...metadata.actors[0], actor_id: 'actor_2' }] },
+      { authoring_warnings: ['bad'] }, { fps: 30 }, { frame_count: 193 },
+    ]) {
+      const r2 = { getBuffer: async () => Buffer.from(JSON.stringify({ ...metadata, ...change })), head: vi.fn() }
+      await expect(resolveTemplateForScene({ sceneSlug, catalogMap, r2 }))
+        .rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
+    }
+  })
+
   it('enforces state-machine transitions and stage progress weights', () => {
     expect(canTransition('queued', 'preprocessing')).toBe(true)
     expect(canTransition('preprocessing', 'rendering')).toBe(true)
@@ -140,8 +189,8 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect(solo5.metadata.actor_count).toBe(1)
     expect(solo5.maskKeys).toEqual(['templates/beta-explicit-solo/5s/masks/actor_1.mp4'])
 
-    const solo8 = await resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 8 })
-    expect(solo8.duration).toBe('8s')
+    await expect(resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 8 }))
+      .rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
 
     const trio = await resolveTemplateForScene({ sceneSlug: 'holiday-at-home', durationSeconds: 5 })
     expect(trio.templateSlug).toBe('beta-trio')

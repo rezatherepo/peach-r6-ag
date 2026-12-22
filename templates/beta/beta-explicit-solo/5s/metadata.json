@@ -540,5 +540,6 @@
         0.109165
       ]
     }
-  ]
+  ],
+  "acceptance": { "status": "pass" }
 }
