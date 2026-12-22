@@ -1,0 +1,59 @@
+name: Build & Push FaceSwap Serverless Image
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'worker/**'
+      - 'scripts/template-author.py'
+      - '.github/workflows/faceswap-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase repository owner for image tag
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/${OWNER}/peach-faceswap:3.7.1" >> "$GITHUB_OUTPUT"
+          echo "sha_image=ghcr.io/${OWNER}/peach-faceswap:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push linux/amd64 image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: worker/Dockerfile.faceswap
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}
+            ${{ steps.meta.outputs.sha_image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Print pushed digest
+        run: |
+          echo "IMAGE=${{ steps.meta.outputs.image }}"
+          echo "DIGEST=${{ steps.build.outputs.digest }}"
