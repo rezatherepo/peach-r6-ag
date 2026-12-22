@@ -1,4 +1,5 @@
 import { PgBoss } from 'pg-boss'
+import { getPollBudget } from '@/lib/server/providers/swap'
 
 export const QUEUES = {
   RENDER_ORCHESTRATE: 'render.orchestrate',
@@ -87,9 +88,11 @@ export async function getBoss(options?: { connectionString?: string }): Promise<
 }
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {
-  const queueDefs: Array<{ name: string; retryLimit: number; retryDelay: number; retryBackoff: boolean; deadLetter?: string }> = [
+  const runpodBudget = getPollBudget('runpod')
+  const renderExpireSeconds = Math.max(900, runpodBudget.totalTimeoutSeconds + 120)
+  const queueDefs: Array<{ name: string; retryLimit: number; retryDelay: number; retryBackoff: boolean; expireInSeconds?: number; deadLetter?: string }> = [
     { name: QUEUES.DEAD_LETTER, retryLimit: 0, retryDelay: 0, retryBackoff: false },
-    { name: QUEUES.RENDER_ORCHESTRATE, retryLimit: 3, retryDelay: 5, retryBackoff: true, deadLetter: QUEUES.DEAD_LETTER },
+    { name: QUEUES.RENDER_ORCHESTRATE, retryLimit: 3, retryDelay: 5, retryBackoff: true, expireInSeconds: renderExpireSeconds, deadLetter: QUEUES.DEAD_LETTER },
     { name: QUEUES.PHOTO_PROCESS, retryLimit: 2, retryDelay: 5, retryBackoff: true, deadLetter: QUEUES.DEAD_LETTER },
     { name: QUEUES.NOTIFY_SEND, retryLimit: 3, retryDelay: 10, retryBackoff: true, deadLetter: QUEUES.DEAD_LETTER },
     { name: QUEUES.LEDGER_EXPIRE, retryLimit: 2, retryDelay: 30, retryBackoff: false },
@@ -101,6 +104,7 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
       retryLimit: def.retryLimit,
       retryDelay: def.retryDelay,
       retryBackoff: def.retryBackoff,
+      ...(def.expireInSeconds ? { expireInSeconds: def.expireInSeconds } : {}),
       ...(def.deadLetter ? { deadLetter: def.deadLetter } : {}),
     })
   }

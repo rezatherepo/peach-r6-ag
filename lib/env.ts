@@ -79,6 +79,8 @@ const serverSchema = z.object({
   RENDER_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(900),
   PIPELINE_MOCK: z.enum(['true', 'false']).default('false'),
   PIPELINE_MOCK_MS: z.coerce.number().int().nonnegative().default(10000),
+  PIPELINE_POLL_MS: z.coerce.number().int().positive().default(3000),
+  PIPELINE_MAX_POLLS: z.coerce.number().int().positive().default(200),
   FFMPEG_PATH: z.string().optional(),
   FFPROBE_PATH: z.string().optional(),
   COMFY_URL: z.string().optional(),

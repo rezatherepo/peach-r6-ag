@@ -18,6 +18,9 @@ export interface SwapDefaults {
   photosPerActor: 1
 }
 
+/** Minimum TTL (seconds) for presigned template GET & output PUT URLs sent to GPU workers. */
+export const PRESIGN_WORKER_TTL_SECONDS = 1800
+
 /**
  * Locked Gate 1 / TEMPLATE-PIPELINE.md swap defaults:
  * - Solo (1 actor): mask_crop, hyperswap_1c_256, 512x512, 1 photo per actor
@@ -32,6 +35,16 @@ export function lockedSwapDefaultsForActors(actorCount: number): SwapDefaults {
   }
 }
 
+export interface SwapOutputTargets {
+  preview720Key: string
+  clean1080Key: string
+  posterKey: string
+  preview720PutUrl?: string
+  clean1080PutUrl?: string
+  posterPutUrl?: string
+}
+
+/** Provider Contract v2: presigned GET inputs + presigned PUT outputs. */
 export interface SwapJobInput {
   renderId: string
   templateSlug: string
@@ -39,10 +52,15 @@ export interface SwapJobInput {
   templateVideoPath: string
   metadataPath: string
   maskPaths: string[]
+  audioPath?: string | null
+  templateVideoUrl?: string
+  metadataUrl?: string
+  maskUrls?: string[]
+  audioUrl?: string | null
   photos: string[]
   quality: '480p' | '720p' | '1080p'
-  audioPath?: string | null
   defaults?: SwapDefaults
+  outputs?: SwapOutputTargets
 }
 
 export interface SwapPollResult {
@@ -60,6 +78,8 @@ export interface SwapPollResult {
   }
   error?: string
   costUsd?: number
+  wallS?: number
+  arcfaceMean?: number | null
 }
 
 export interface SwapProvider {
@@ -78,6 +98,72 @@ export function renderClean1080Key(renderId: string): string {
 
 export function renderPosterKey(renderId: string): string {
   return `renders/${renderId}/poster.jpg`
+}
+
+export function getPollBudget(providerName: string): {
+  pollIntervalMs: number
+  maxPolls: number
+  totalTimeoutSeconds: number
+} {
+  if (providerName === 'mock' || process.env.PIPELINE_MOCK === 'true') {
+    const mockMs = Math.max(0, Number(process.env.PIPELINE_MOCK_MS ?? 10000) || 10000)
+    const pollIntervalMs = Math.max(100, Math.round(mockMs / 8))
+    const maxPolls = 120
+    return {
+      pollIntervalMs,
+      maxPolls,
+      totalTimeoutSeconds: Math.max(120, Math.ceil((pollIntervalMs * maxPolls) / 1000) + 60),
+    }
+  }
+  const pollIntervalMs = Math.max(500, Number(process.env.PIPELINE_POLL_MS ?? 3000) || 3000)
+  const maxPolls = Math.max(1, Number(process.env.PIPELINE_MAX_POLLS ?? 200) || 200)
+  const totalTimeoutSeconds = Math.ceil((pollIntervalMs * maxPolls) / 1000) + 120
+  return { pollIntervalMs, maxPolls, totalTimeoutSeconds }
+}
+
+/**
+ * Exact wire payload sent to Runpod Serverless (`RealSwapProvider.submit`),
+ * documented verbatim in `docs/plan/GATE5-SERVERLESS-CONTRACT.md`.
+ */
+export function buildRunpodSubmitPayload(job: SwapJobInput) {
+  const defaults = job.defaults ?? lockedSwapDefaultsForActors(Math.max(1, job.photos.length))
+  const out = job.outputs ?? {
+    preview720Key: renderPreview720Key(job.renderId),
+    clean1080Key: renderClean1080Key(job.renderId),
+    posterKey: renderPosterKey(job.renderId),
+  }
+  return {
+    input: {
+      contract_version: 2 as const,
+      render_id: job.renderId,
+      template_slug: job.templateSlug,
+      duration: job.duration,
+      template_video_url: job.templateVideoUrl ?? job.templateVideoPath,
+      metadata_url: job.metadataUrl ?? job.metadataPath,
+      mask_urls: job.maskUrls ?? job.maskPaths,
+      audio_url: job.audioUrl ?? null,
+      photos: job.photos,
+      quality: job.quality,
+      produce_both_masters: true as const,
+      upscale_path: 'path_e_real_esrgan_x2' as const,
+      swap_defaults: {
+        mode: defaults.mode,
+        variant: defaults.variant,
+        pixel_boost: defaults.pixelBoost,
+        photos_per_actor: defaults.photosPerActor,
+      },
+      output_keys: {
+        preview_720: out.preview720Key,
+        clean_1080: out.clean1080Key,
+        poster: out.posterKey,
+      },
+      output_put_urls: {
+        preview_720: out.preview720PutUrl ?? null,
+        clean_1080: out.clean1080PutUrl ?? null,
+        poster: out.posterPutUrl ?? null,
+      },
+    },
+  }
 }
 
 async function muxAudioIfPresent(videoBuf: Buffer, audioPath: string): Promise<Buffer> {
@@ -111,6 +197,17 @@ async function muxAudioIfPresent(videoBuf: Buffer, audioPath: string): Promise<B
   }
 }
 
+async function putToSignedUrl(url: string, body: Buffer, contentType: string): Promise<void> {
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType },
+    body: new Uint8Array(body),
+  })
+  if (!res.ok) {
+    throw new Error(`Signed PUT failed (${res.status}) for ${contentType}`)
+  }
+}
+
 interface MockJobState {
   job: SwapJobInput
   submittedAt: number
@@ -121,14 +218,10 @@ interface MockJobState {
 }
 
 /**
- * MockSwapProvider (Phase 7 local / $0 GPU):
- * - Advances queued -> running -> succeeded over `durationMs` (~10 s default).
- * - Writes real objects into R2_BUCKET_RENDERS under:
- *     renders/<renderId>/preview_720.mp4
- *     renders/<renderId>/clean_1080.mp4
- *     renders/<renderId>/poster.jpg (when local poster exists)
- * - Copies the corresponding beta template video (or muxes audio.mp4 if present).
- * - Both 720p and 1080p jobs produce BOTH masters so unlock never re-renders.
+ * MockSwapProvider (Phase 7 / 8A local / $0 GPU):
+ * - Supports contract v2 (PUTs to presigned output URLs when present, otherwise writes via R2 client).
+ * - Advances queued -> running -> succeeded over `durationMs` (~10 s default, 3 s in QA).
+ * - Produces preview_720.mp4, clean_1080.mp4, and poster.jpg.
  */
 export class MockSwapProvider implements SwapProvider {
   readonly name = 'mock'
@@ -153,7 +246,7 @@ export class MockSwapProvider implements SwapProvider {
 
   async submit(job: SwapJobInput): Promise<{ jobId: string }> {
     const jobId = `mock_${randomUUID()}`
-    const defaults = job.defaults ?? lockedSwapDefaultsForActors(job.photos.length)
+    const defaults = job.defaults ?? lockedSwapDefaultsForActors(Math.max(1, job.photos.length))
     this.jobs.set(jobId, {
       job: { ...job, defaults },
       submittedAt: Date.now(),
@@ -165,25 +258,19 @@ export class MockSwapProvider implements SwapProvider {
 
   async poll(jobId: string): Promise<SwapPollResult> {
     const state = this.jobs.get(jobId)
-    if (!state) {
-      return { status: 'failed', error: `Unknown mock jobId: ${jobId}` }
-    }
+    if (!state) return { status: 'failed', error: `Unknown mock jobId: ${jobId}` }
     if (state.error) return { status: 'failed', error: state.error }
     if (state.result) return state.result
 
     const elapsed = Date.now() - state.submittedAt
-    if (elapsed < state.durationMs * 0.25) {
-      return { status: 'queued' }
-    }
-    if (elapsed < state.durationMs) {
-      return { status: 'running' }
-    }
+    if (elapsed < state.durationMs * 0.25) return { status: 'queued' }
+    if (elapsed < state.durationMs) return { status: 'running' }
 
     if (!state.uploaded) {
       try {
-        const previewKey = renderPreview720Key(state.job.renderId)
-        const cleanKey = renderClean1080Key(state.job.renderId)
-        const posterKey = renderPosterKey(state.job.renderId)
+        const previewKey = state.job.outputs?.preview720Key ?? renderPreview720Key(state.job.renderId)
+        const cleanKey = state.job.outputs?.clean1080Key ?? renderClean1080Key(state.job.renderId)
+        const posterKey = state.job.outputs?.posterKey ?? renderPosterKey(state.job.renderId)
         let bytes720 = 0
         let bytes1080 = 0
         let bytesPoster = 0
@@ -216,46 +303,49 @@ export class MockSwapProvider implements SwapProvider {
             'audio.mp4',
           )
 
-        if (!this.skipR2 && (this.r2Override || isR2Configured())) {
-          const r2 = this.r2Override ?? getR2Storage()
+        if (!this.skipR2 && (state.job.outputs?.preview720PutUrl || this.r2Override || isR2Configured())) {
+          const r2 = this.r2Override ?? (isR2Configured() ? getR2Storage() : null)
           const hasAudio = fs.existsSync(localAudio)
           let videoBuf: Buffer
           if (fs.existsSync(localTemplateVideo)) {
             videoBuf = fs.readFileSync(localTemplateVideo)
+          } else if (state.job.templateVideoUrl && /^https?:\/\//.test(state.job.templateVideoUrl)) {
+            const resp = await fetch(state.job.templateVideoUrl)
+            if (!resp.ok) throw new Error(`Failed fetching template video URL (${resp.status})`)
+            videoBuf = Buffer.from(await resp.arrayBuffer())
+          } else if (r2) {
+            videoBuf = await r2.getBuffer({ bucket: 'scenes', key: state.job.templateVideoPath })
           } else {
-            videoBuf = await r2.getBuffer({
-              bucket: 'scenes',
-              key: state.job.templateVideoPath,
-            })
+            throw new Error('No template video source available for MockSwapProvider')
           }
+
           if (hasAudio) {
             videoBuf = await muxAudioIfPresent(videoBuf, localAudio)
             audioKey = state.job.templateVideoPath.replace(/video\.mp4$/, 'audio.mp4')
           }
 
-          const p1 = await r2.putBuffer({
-            bucket: 'renders',
-            key: previewKey,
-            body: videoBuf,
-            contentType: 'video/mp4',
-          })
-          const p2 = await r2.putBuffer({
-            bucket: 'renders',
-            key: cleanKey,
-            body: videoBuf,
-            contentType: 'video/mp4',
-          })
-          bytes720 = p1.bytes
-          bytes1080 = p2.bytes
+          if (state.job.outputs?.preview720PutUrl) {
+            await putToSignedUrl(state.job.outputs.preview720PutUrl, videoBuf, 'video/mp4')
+            bytes720 = videoBuf.length
+          } else if (r2) {
+            bytes720 = (await r2.putBuffer({ bucket: 'renders', key: previewKey, body: videoBuf, contentType: 'video/mp4' })).bytes
+          }
+
+          if (state.job.outputs?.clean1080PutUrl) {
+            await putToSignedUrl(state.job.outputs.clean1080PutUrl, videoBuf, 'video/mp4')
+            bytes1080 = videoBuf.length
+          } else if (r2) {
+            bytes1080 = (await r2.putBuffer({ bucket: 'renders', key: cleanKey, body: videoBuf, contentType: 'video/mp4' })).bytes
+          }
 
           if (fs.existsSync(localPoster)) {
-            const p3 = await r2.putBuffer({
-              bucket: 'renders',
-              key: posterKey,
-              body: fs.readFileSync(localPoster),
-              contentType: 'image/jpeg',
-            })
-            bytesPoster = p3.bytes
+            const posterBuf = fs.readFileSync(localPoster)
+            if (state.job.outputs?.posterPutUrl) {
+              await putToSignedUrl(state.job.outputs.posterPutUrl, posterBuf, 'image/jpeg')
+              bytesPoster = posterBuf.length
+            } else if (r2) {
+              bytesPoster = (await r2.putBuffer({ bucket: 'renders', key: posterKey, body: posterBuf, contentType: 'image/jpeg' })).bytes
+            }
           }
         }
 
@@ -274,6 +364,8 @@ export class MockSwapProvider implements SwapProvider {
             },
           },
           costUsd: 0,
+          wallS: Math.round((Date.now() - state.submittedAt) / 100) / 10,
+          arcfaceMean: null,
         }
         return state.result
       } catch (err) {
@@ -287,10 +379,9 @@ export class MockSwapProvider implements SwapProvider {
 }
 
 /**
- * RealSwapProvider stub (Gate 5 / Phase 8):
- * Calls Runpod serverless endpoint using RUNPOD_API_KEY + RUNPOD_ENDPOINT_ID.
- * Passes locked defaults (Solo mask_crop, Duo/Trio mask_first, hyperswap_1c_256,
- * 512x512, 1 photo/actor) and produces both 720p preview & Path E clean 1080p masters.
+ * RealSwapProvider (Gate 5 / Phase 8):
+ * Calls Runpod serverless endpoint using RUNPOD_API_KEY + RUNPOD_ENDPOINT_ID
+ * with Provider Contract v2 (presigned GET inputs + presigned PUT outputs).
  */
 export class RealSwapProvider implements SwapProvider {
   readonly name = 'runpod'
@@ -312,39 +403,14 @@ export class RealSwapProvider implements SwapProvider {
 
   async submit(job: SwapJobInput): Promise<{ jobId: string }> {
     this.assertConfigured()
-    const defaults = job.defaults ?? lockedSwapDefaultsForActors(job.photos.length)
+    const payload = buildRunpodSubmitPayload(job)
     const res = await fetch(`https://api.runpod.ai/v2/${encodeURIComponent(this.endpointId)}/run`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        input: {
-          render_id: job.renderId,
-          template_slug: job.templateSlug,
-          duration: job.duration,
-          template_video_path: job.templateVideoPath,
-          metadata_path: job.metadataPath,
-          mask_paths: job.maskPaths,
-          audio_path: job.audioPath ?? null,
-          photos: job.photos,
-          quality: job.quality,
-          produce_both_masters: true,
-          upscale_path: 'path_e_real_esrgan_x2',
-          swap_defaults: {
-            mode: defaults.mode,
-            variant: defaults.variant,
-            pixel_boost: defaults.pixelBoost,
-            photos_per_actor: defaults.photosPerActor,
-          },
-          output_keys: {
-            preview_720: renderPreview720Key(job.renderId),
-            clean_1080: renderClean1080Key(job.renderId),
-            poster: renderPosterKey(job.renderId),
-          },
-        },
-      }),
+      body: JSON.stringify(payload),
     })
     if (!res.ok) {
       throw new Error(`Runpod submit failed (${res.status}): ${(await res.text()).slice(0, 400)}`)
@@ -366,7 +432,14 @@ export class RealSwapProvider implements SwapProvider {
     const data = (await res.json()) as {
       status?: string
       error?: string
-      output?: { preview_720_key?: string; clean_1080_key?: string; poster_key?: string; cost_usd?: number }
+      output?: {
+        preview_720_key?: string
+        clean_1080_key?: string
+        poster_key?: string
+        cost_usd?: number
+        wall_s?: number
+        arcface_mean?: number | null
+      }
     }
     switch (data.status) {
       case 'IN_QUEUE':
@@ -382,6 +455,8 @@ export class RealSwapProvider implements SwapProvider {
             posterKey: data.output?.poster_key,
           },
           costUsd: data.output?.cost_usd,
+          wallS: data.output?.wall_s,
+          arcfaceMean: data.output?.arcface_mean ?? null,
         }
       case 'FAILED':
       case 'CANCELLED':

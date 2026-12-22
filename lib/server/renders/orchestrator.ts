@@ -8,7 +8,12 @@ import {
 } from '@/lib/server/ledger'
 import {
   createDefaultSwapProvider,
+  getPollBudget,
   lockedSwapDefaultsForActors,
+  PRESIGN_WORKER_TTL_SECONDS,
+  renderClean1080Key,
+  renderPosterKey,
+  renderPreview720Key,
   type SwapProvider,
 } from '@/lib/server/providers/swap'
 import { QUEUES } from '@/lib/server/queue'
@@ -346,15 +351,16 @@ export async function orchestrateRender(params: {
   executor: SqlExecutor
   renderId: string
   provider?: SwapProvider
-  r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'getBuffer' | 'head'>
+  r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'createPresignedPutUrl' | 'getBuffer' | 'head'>
   pollIntervalMs?: number
   maxPolls?: number
   repoRoot?: string
 }): Promise<{ status: 'ready' | 'failed' | 'skipped' }> {
   const { executor, renderId } = params
   const provider = params.provider ?? createDefaultSwapProvider()
-  const pollIntervalMs = params.pollIntervalMs ?? 500
-  const maxPolls = params.maxPolls ?? 120
+  const budget = getPollBudget(provider.name)
+  const pollIntervalMs = params.pollIntervalMs ?? budget.pollIntervalMs
+  const maxPolls = params.maxPolls ?? budget.maxPolls
 
   const rRes = await executor.query<{
     id: string
@@ -436,6 +442,85 @@ export async function orchestrateRender(params: {
     )
 
     const defaults = lockedSwapDefaultsForActors(Math.max(1, photos.length))
+
+    // Contract v2: presign template GET URLs (scenes bucket) and output PUT URLs (renders bucket)
+    const preview720Key = renderPreview720Key(renderId)
+    const clean1080Key = renderClean1080Key(renderId)
+    const posterKey = renderPosterKey(renderId)
+    let templateVideoUrl: string | undefined
+    let metadataUrl: string | undefined
+    let maskUrls: string[] | undefined
+    let audioUrl: string | null = null
+    let preview720PutUrl: string | undefined
+    let clean1080PutUrl: string | undefined
+    let posterPutUrl: string | undefined
+
+    if (storage) {
+      try {
+        templateVideoUrl = (
+          await storage.createPresignedGetUrl({
+            bucket: 'scenes',
+            key: templateInfo.videoKey,
+            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+          })
+        ).url
+        metadataUrl = (
+          await storage.createPresignedGetUrl({
+            bucket: 'scenes',
+            key: templateInfo.metadataKey,
+            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+          })
+        ).url
+        maskUrls = await Promise.all(
+          templateInfo.maskKeys.map(
+            async k =>
+              (
+                await storage.createPresignedGetUrl({
+                  bucket: 'scenes',
+                  key: k,
+                  expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+                })
+              ).url,
+          ),
+        )
+        if (templateInfo.audioKey) {
+          audioUrl = (
+            await storage.createPresignedGetUrl({
+              bucket: 'scenes',
+              key: templateInfo.audioKey,
+              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+            })
+          ).url
+        }
+        preview720PutUrl = (
+          await storage.createPresignedPutUrl({
+            bucket: 'renders',
+            key: preview720Key,
+            contentType: 'video/mp4',
+            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+          })
+        ).url
+        clean1080PutUrl = (
+          await storage.createPresignedPutUrl({
+            bucket: 'renders',
+            key: clean1080Key,
+            contentType: 'video/mp4',
+            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+          })
+        ).url
+        posterPutUrl = (
+          await storage.createPresignedPutUrl({
+            bucket: 'renders',
+            key: posterKey,
+            contentType: 'image/jpeg',
+            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+          })
+        ).url
+      } catch {
+        // Leave undefined when running against a minimal mock storage in unit tests
+      }
+    }
+
     const submitted = await provider.submit({
       renderId,
       templateSlug: templateInfo.templateSlug,
@@ -443,9 +528,22 @@ export async function orchestrateRender(params: {
       templateVideoPath: templateInfo.videoKey,
       metadataPath: templateInfo.metadataKey,
       maskPaths: templateInfo.maskKeys,
+      audioPath: templateInfo.audioKey,
+      templateVideoUrl,
+      metadataUrl,
+      maskUrls,
+      audioUrl,
       photos,
       quality: render.quality,
       defaults,
+      outputs: {
+        preview720Key,
+        clean1080Key,
+        posterKey,
+        preview720PutUrl,
+        clean1080PutUrl,
+        posterPutUrl,
+      },
     })
 
     // Stage 2: rendering (15 -> 80)

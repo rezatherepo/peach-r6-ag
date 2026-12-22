@@ -1,4 +1,5 @@
 import { expireLots, reconcile, type SqlExecutor } from '@/lib/server/ledger'
+import { getPollBudget } from '@/lib/server/providers/swap'
 import { finalizeRenderFailure } from '@/lib/server/renders/orchestrator'
 import { ACTIVE_RENDER_STATUSES } from '@/lib/server/renders/state-machine'
 
@@ -10,9 +11,10 @@ export async function runRenderReaper(
   executor: SqlExecutor,
   options?: { timeoutSeconds?: number; now?: Date },
 ): Promise<{ reaped: number; renderIds: string[] }> {
-  const timeoutSeconds =
-    options?.timeoutSeconds ??
-    Number(process.env.RENDER_TIMEOUT_SECONDS ?? 900)
+  const runpodBudget = getPollBudget('runpod')
+  const envTimeout = Number(process.env.RENDER_TIMEOUT_SECONDS ?? 900)
+  const defaultTimeout = Math.max(envTimeout, runpodBudget.totalTimeoutSeconds + 120)
+  const timeoutSeconds = options?.timeoutSeconds ?? defaultTimeout
   const cutoffIso = new Date((options?.now ?? new Date()).getTime() - timeoutSeconds * 1000).toISOString()
 
   const placeholders = ACTIVE_RENDER_STATUSES.map((_, i) => `$${i + 2}`).join(', ')
