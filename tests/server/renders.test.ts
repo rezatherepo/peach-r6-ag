@@ -1,3 +1,5 @@
+import { costPerAcceptedClip, metered } from '@/lib/server/renders/calls'
+import { candidates } from '@/lib/providers/hybrid'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -121,6 +123,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.exec(sql0001)
     await db.exec(sql0002)
     await db.exec(sql0003)
+    await db.exec(readFileSync('supabase/migrations/0004_provider_calls.sql', 'utf8'))
     await db.exec(buildCatalogSeedSql())
     executor = createPgliteExecutor(db)
   }, 30_000)
@@ -371,6 +374,20 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     const mock = new MockSwapProvider({ durationMs: 0, skipR2: true })
     const res1 = await orchestrateRender({ executor, renderId: r1.renderId, provider: mock, pollIntervalMs: 0 })
     expect(res1.status).toBe('ready')
+    const submit = vi.fn(async () => ({ status: 'refused' as const, costUsd: 0 as const }))
+    const send = metered(executor, submit)
+    const request = { renderId: r1.renderId, shot: 0, take: 0 as const, seconds: 4,
+      loras: [], task: 'video' as const, assetKey: 'approved' }
+    await send(candidates[0], request, 'first')
+    await expect(send(candidates[0], request, 'first')).rejects.toThrow('Reconcile')
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect((await db.query("select status, cost_usd::float as usd from provider_calls where idempotency_key='first'")).rows)
+      .toEqual([{ status: 'refused', usd: 0 }])
+    await metered(executor, async () => ({ status: 'failed', costUsd: 2 }))(candidates[1], request, 'second')
+    const costs = await db.query<{ usd: string | null }>('select cost_usd as usd from provider_calls where provider=$1', ['mock'])
+    const metric = await costPerAcceptedClip(executor)
+    if (costs.rows.some(row => row.usd === null)) expect(metric).toBeNull()
+    else expect(metric).toBeCloseTo(2 + costs.rows.reduce((sum, row) => sum + Number(row.usd), 0))
 
     // 7. Second soft-focus render now costs normal (200 Peaches)
     const r2 = await createRenderJob({

@@ -1,3 +1,4 @@
+import { reserveCall, settleCall } from './calls'
 import crypto from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
 import {
@@ -378,9 +379,10 @@ export async function orchestrateRender(params: {
     quality: '480p' | '720p' | '1080p'
     status: RenderStatus
     duration_seconds: number | null
+    attempt_count: number
     scene_slug: string | null
   }>(
-    `select r.id, r.user_id, r.source, r.quality, r.status, r.duration_seconds, s.slug as scene_slug
+    `select r.id, r.user_id, r.attempt_count, r.source, r.quality, r.status, r.duration_seconds, s.slug as scene_slug
      from public.renders r
      left join public.scenes s on s.id = r.scene_id
      where r.id = $1
@@ -539,6 +541,13 @@ export async function orchestrateRender(params: {
       }
     }
 
+    const callKey = JSON.stringify([renderId, 'swap', render.attempt_count])
+    const reserved = await reserveCall(executor, callKey, {
+      renderId, shot: 0, take: 0, seconds: parseInt(templateInfo.duration), loras: [],
+      provider: provider.name, model: defaults.variant, label: 'internal',
+      payload: [templateInfo.videoKey, photoKeys, render.quality, defaults],
+    })
+    if (!reserved) return { status: 'skipped' }
     const submitted = await provider.submit({
       renderId,
       actorCount,
@@ -611,6 +620,7 @@ export async function orchestrateRender(params: {
       pollRes = await poll()
     }
 
+    if (pollRes.status === 'failed') await settleCall(executor, callKey, 'failed', pollRes.costUsd)
     if (pollRes.status !== 'succeeded' || !pollRes.outputs || !completeOutputs(pollRes.outputs)) {
       await finalizeRenderFailure({
         executor,
@@ -634,6 +644,8 @@ export async function orchestrateRender(params: {
         if (!head.exists || head.contentLength !== bytes) throw new Error('R2 output length mismatch')
       }
     }
+
+    await settleCall(executor, callKey, 'success', pollRes.costUsd, pollRes.outputs.clean1080Key)
 
     // Stage 3: postprocessing (80 -> 92)
     await executor.transaction(tx =>

@@ -606,3 +606,20 @@ export type PhotoRow = typeof photos.$inferSelect
 export type OrderRow = typeof orders.$inferSelect
 export type PeachLedgerRow = typeof peachLedger.$inferSelect
 export type NotificationRow = typeof notifications.$inferSelect
+export const providerCalls = pgTable('provider_calls', {
+  idempotencyKey: text('idempotency_key').primaryKey(),
+  renderId: uuid('render_id').notNull().references(() => renders.id, { onDelete: 'cascade' }),
+  shot: integer('shot').notNull(),
+  take: smallint('take').notNull(),
+  provider: text('provider').notNull(),
+  endpoint: text('endpoint').notNull(),
+  contentLabel: text('content_label').notNull(),
+  seconds: integer('seconds').notNull(),
+  loras: jsonb('loras').notNull(),
+  requestHash: text('request_hash').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+  status: text('status').default('pending').notNull(),
+  rawAsset: text('raw_asset'),
+  latencyMs: bigint('latency_ms', { mode: 'number' }),
+  costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
+}, t => [index('provider_calls_render_idx').on(t.renderId)])
