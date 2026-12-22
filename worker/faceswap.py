@@ -368,6 +368,7 @@ class _FaceFusion371Adapter:
         ref_distance: float = 0.3,
         gender_filter: Optional[str] = None,
         tracker_score: float = DEFAULT_TRACKER_SCORE,
+        isolated: bool = False,
     ) -> list[str]:
         cmd = [
             self.python_bin,
@@ -375,6 +376,7 @@ class _FaceFusion371Adapter:
             "headless-run",
             "--processors",
             "face_swapper",
+            *(["face_enhancer", "--face-enhancer-model", "gfpgan_1.4"] if isolated else []),
             "--execution-providers",
             execution_provider,
             "--face-swapper-model",
@@ -382,8 +384,8 @@ class _FaceFusion371Adapter:
             "--face-swapper-pixel-boost",
             pixel_boost,
             "--face-mask-types",
+            "box",
             "occlusion",
-            "region",
             "--face-occluder-model",
             DEFAULT_OCCLUDER,
             "--face-parser-model",
@@ -538,6 +540,7 @@ def swap(
                     output_path=actor_video_out,
                     variant=actor_variant,
                     pixel_boost=pixel_boost,
+                    isolated=True,
                     selector_mode="one",  # single isolated face inside mask!
                     execution_provider=execution_provider,
                     tracker_score=tracker_score,
@@ -574,6 +577,7 @@ def swap(
                     output_path=actor_video_out,
                     variant=actor_variant,
                     pixel_boost=pixel_boost,
+                    isolated=True,
                     selector_mode="one",
                     execution_provider=execution_provider,
                     tracker_score=tracker_score,

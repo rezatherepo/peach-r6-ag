@@ -11,7 +11,7 @@ ENV FACEFUSION_DIR=/opt/facefusion \
 
 # System dependencies: FFmpeg + OpenCV runtime libs + cuDNN 9 (required by ORT CUDA EP)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git ffmpeg libgl1 libglib2.0-0 libgomp1 python3-pip libcudnn9-cuda-12 \
+    git ffmpeg fonts-dejavu-core libgl1 libglib2.0-0 libgomp1 python3-pip libcudnn9-cuda-12 \
     && rm -rf /var/lib/apt/lists/*
 
 # Pin FaceFusion 3.7.1 (avoid 3.8+/3.9+ perf regression and auto-reset filter)

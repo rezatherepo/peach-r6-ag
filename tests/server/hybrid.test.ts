@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest'
 import { candidates, planShots, routeHosted, type Transport } from '@/lib/providers/hybrid'
 import type { HostedRequest } from '@/lib/providers/types'
 
+vi.mock('server-only', () => ({}))
+
 const req: HostedRequest = { renderId: 'r', task: 'video', shot: 0, seconds: 4, take: 0, loras: [], assetKey: 'frame' }
 const routes = candidates.map(e => ({ ...e, verified: true, content_label: 'uncensored' as const }))
 it('requires approval, rejects unverified endpoints and orders fallback without duplicate submissions', async () => {
@@ -37,4 +39,14 @@ it('checks every frame even at 100/100', () => {
   expect(check({ seam: 2 })).toBe('boundary')
   expect(check({ skinDelta: 2 })).toBe('boundary')
   expect(check({ expressionRetention: 0 })).toBe('expression')
+})
+
+import { shotRules } from '@/lib/server/templates'
+
+it('requires swap-friendly shot evidence', () => {
+  const valid = { maxYawDegrees: 45, slowHeadMotion: true, handsClear: true, facesVisible: true }
+  expect(shotRules.safeParse(valid).success).toBe(true)
+  for (const bad of [{ maxYawDegrees: 46 }, { handsClear: false }, { facesVisible: false }, { slowHeadMotion: false }]) {
+    expect(shotRules.safeParse({ ...valid, ...bad }).success).toBe(false)
+  }
 })

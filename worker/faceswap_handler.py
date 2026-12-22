@@ -130,6 +130,28 @@ def _run_path_e_1080p(swapped_720: Path, out_1080: Path, work_dir: Path) -> None
     tmp_esrgan.unlink(missing_ok=True)
 
 
+def _disclose(path: Path, render_id: str) -> None:
+    temp = path.with_name("labeled_" + path.name)
+    font = ("C\\:/Windows/Fonts/arial.ttf" if os.name == "nt"
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-i", str(path),
+        "-vf", f"drawtext=fontfile='{font}':text='AI-generated':fontsize=h/48:fontcolor=white:box=1:"
+               "boxcolor=black@0.65:boxborderw=4:x=w-tw-16:y=h-th-16",
+        "-metadata", f"comment=AI-generated | Peach Studio | {render_id}",
+        "-c:v", "libx264", "-crf", "17", "-c:a", "copy", "-movflags", "+faststart", str(temp),
+    ], check=True)
+    temp.replace(path)
+
+
+def _check_face_map(face_map: list, meta: dict, mode: str) -> None:
+    expected = [{"slot": i, "actor": actor["actor_id"], "frame": actor["ref_frame"],
+                 "position": actor["ref_pos"]} for i, actor in enumerate(meta["actors"])]
+    if (face_map != expected or len({entry["position"] for entry in expected}) != len(expected)
+            or mode != ("mask_crop" if len(expected) == 1 else "mask_first")):
+        raise ValueError("Invalid face map or isolation mode")
+
+
 def _default_swap_runner(
     template_video: Path,
     photo_slots: list[list[str]],
@@ -253,6 +275,8 @@ def handle_job(
         meta_path = _download_url(metadata_url, tpl_dir / "metadata.json")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         _check_metadata(meta, actor_count, inp["duration"])
+        if "face_map" in inp:
+            _check_face_map(inp["face_map"], meta, mode)
         template_video = _download_url(template_video_url, tpl_dir / "video.mp4")
         _check_frames(template_video, meta["frame_count"])
         for actor, murl in zip(meta["actors"], mask_urls, strict=True):
@@ -281,6 +305,9 @@ def handle_job(
         up_runner = upscale_runner or _default_upscale_runner
         up_runner(swapped_720, clean_1080, work_dir)
 
+        if "face_map" in inp:
+            _disclose(swapped_720, render_id)
+            _disclose(clean_1080, render_id)
         post_runner = poster_runner or _default_poster_runner
         post_runner(swapped_720, poster_jpg)
 
@@ -299,6 +326,7 @@ def handle_job(
         cost_usd = round((wall_s / 3600.0) * GPU_HOURLY_USD, 4)
 
         return {
+            "disclosure": "AI-generated" if "face_map" in inp else None,
             "preview_720_key": output_keys["preview_720"],
             "clean_1080_key": output_keys["clean_1080"],
             "poster_key": output_keys["poster"],

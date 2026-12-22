@@ -48,6 +48,7 @@ export interface SwapOutputTargets {
 export interface SwapJobInput {
   renderId: string
   actorCount: number
+  faceMap?: { slot: number; actor: string; frame: number; position: number }[]
   templateSlug: string
   duration: TemplateDuration
   templateVideoPath: string
@@ -145,6 +146,7 @@ export function buildRunpodSubmitPayload(job: SwapJobInput) {
   return {
     input: {
       contract_version: 2 as const,
+      face_map: job.faceMap,
       render_id: job.renderId,
       template_slug: job.templateSlug,
       duration: job.duration,
@@ -449,6 +451,7 @@ export class RealSwapProvider implements SwapProvider {
         poster_key?: string
         cost_usd?: number
         wall_s?: number
+        disclosure?: string
         arcface_mean?: number | null
       }
     }
@@ -458,6 +461,7 @@ export class RealSwapProvider implements SwapProvider {
       case 'IN_PROGRESS':
         return { status: 'running' }
       case 'COMPLETED':
+        if (data.output?.disclosure !== 'AI-generated') return { status: 'failed', error: 'Missing AI disclosure' }
         if (![data.output?.preview_720_key, data.output?.clean_1080_key, data.output?.poster_key]
           .every(key => typeof key === 'string' && key.trim())) {
           return { status: 'failed', error: 'Incomplete worker outputs' }

@@ -458,6 +458,12 @@ export async function orchestrateRender(params: {
     if (provider.name !== 'mock' && !params.review) throw Error('Calibrated QA unavailable')
     const references = inRes.rows.map(row => row.photo_id)
     if (provider.name !== 'mock') await requireFaces(executor, renderId, references)
+    const faceMap = 'actors' in templateInfo.metadata ? templateInfo.metadata.actors.map((actor, slot) => ({
+      slot, actor: actor.actor_id, frame: actor.ref_frame, position: actor.ref_pos,
+    })) : undefined
+    if (provider.name !== 'mock' && (!('shot_rules' in templateInfo.metadata) || !templateInfo.metadata.shot_rules)) {
+      throw Error('Template shot review required')
+    }
     const canSign = Boolean(params.r2 || isR2Configured())
     const storage = canSign ? (params.r2 ?? getR2Storage()) : null
     const photos = await Promise.all(
@@ -566,6 +572,7 @@ export async function orchestrateRender(params: {
       const submitted = await provider.submit({
         renderId,
         actorCount,
+        faceMap,
         templateSlug: templateInfo.templateSlug,
         duration: templateInfo.duration,
         templateVideoPath: templateInfo.videoKey,

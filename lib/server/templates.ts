@@ -37,6 +37,13 @@ export const templateActorSchema = z.object({
   z_order: z.number().int().nonnegative().optional(),
 })
 
+export const shotRules = z.object({
+  maxYawDegrees: z.number().min(0).max(45),
+  slowHeadMotion: z.literal(true),
+  facesVisible: z.literal(true),
+  handsClear: z.literal(true),
+})
+
 export const templateMetadataSchema = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
@@ -44,6 +51,7 @@ export const templateMetadataSchema = z.object({
   frame_count: z.number().int().positive(),
   duration_seconds: z.number().positive(),
   actor_count: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  shot_rules: shotRules.optional(),
   authoring_warnings: z.array(z.string()).default([]),
   actors: z.array(templateActorSchema).min(1),
   acceptance: z
@@ -191,7 +199,9 @@ export async function resolveTemplateForScene(params: {
     (approval?.status === 'pass_with_waiver' && approval.waiver?.trim())
   if (!accepted || !entry.availableDurations.includes(duration) ||
       metadata.actor_count !== entry.actorCount || metadata.actors.length !== metadata.actor_count ||
-      metadata.actors.some((a, i) => a.actor_id !== `actor_${i + 1}`) ||
+      new Set(metadata.actors.map(a => a.ref_pos)).size !== metadata.actor_count ||
+      metadata.actors.some((a, i) => a.actor_id !== `actor_${i + 1}` || a.ref_frame >= metadata.frame_count ||
+        a.ref_pos >= metadata.actor_count || a.mask_video_path !== `masks/actor_${i + 1}.mp4`) ||
       metadata.authoring_warnings.length || metadata.fps !== 24 ||
       metadata.frame_count !== (duration === '5s' ? 121 : 193)) {
     throw new TemplateUnavailableError('Template has not passed release checks.')
