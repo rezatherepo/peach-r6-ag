@@ -224,6 +224,7 @@ export const categories = pgTable('categories', {
 export const scenes = pgTable(
   'scenes',
   {
+    contentLabel: text('content_label').notNull().default('unreviewed'),
     id: text('id').primaryKey(),
     slug: text('slug').notNull().unique(),
     title: text('title').notNull(),
@@ -445,6 +446,7 @@ export const renderEvents = pgTable(
 export const renderOutputs = pgTable(
   'render_outputs',
   {
+    provenance: jsonb('provenance'),
     id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
     renderId: uuid('render_id').notNull().references(() => renders.id, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
@@ -623,3 +625,23 @@ export const providerCalls = pgTable('provider_calls', {
   latencyMs: bigint('latency_ms', { mode: 'number' }),
   costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
 }, t => [index('provider_calls_render_idx').on(t.renderId)])
+
+export const consent = pgTable('consent', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  photoId: uuid('photo_id').notNull().references(() => photos.id, { onDelete: 'cascade' }),
+  sceneId: text('scene_id').notNull().references(() => scenes.id, { onDelete: 'cascade' }),
+  slot: text('slot').notNull(),
+  ownerRef: text('owner_ref').notNull(),
+  evidenceRef: text('evidence_ref').notNull().unique(),
+  owner18VerifiedAt: timestamp('owner_18_verified_at', { withTimezone: true }).notNull(),
+  requester18VerifiedAt: timestamp('requester_18_verified_at', { withTimezone: true }).notNull(),
+  likenessGrantedAt: timestamp('likeness_granted_at', { withTimezone: true }).notNull(),
+  explicitGrantedAt: timestamp('explicit_granted_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, t => [uniqueIndex('consent_active').on(t.photoId, t.sceneId, t.slot).where(sql`${t.revokedAt} is null`)])
+
+export const faces = pgTable('faces', {
+  renderId: uuid('render_id').notNull().references(() => renders.id, { onDelete: 'cascade' }),
+  slot: text('slot').notNull(),
+  consentId: uuid('consent_id').notNull().references(() => consent.id, { onDelete: 'cascade' }),
+}, t => [primaryKey({ columns: [t.renderId, t.slot] })])

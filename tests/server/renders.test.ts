@@ -1,3 +1,4 @@
+import { bindFaces, requireFaces } from '@/lib/server/renders/consent'
 import { costPerAcceptedClip, metered } from '@/lib/server/renders/calls'
 import { candidates } from '@/lib/providers/hybrid'
 import { randomUUID } from 'node:crypto'
@@ -126,6 +127,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.exec(sql0003)
     await db.exec(readFileSync('supabase/migrations/0004_provider_calls.sql', 'utf8'))
     await db.exec(buildCatalogSeedSql())
+    await db.exec(readFileSync('supabase/migrations/0005_face_consent.sql', 'utf8'))
     executor = createPgliteExecutor(db)
   }, 30_000)
 
@@ -168,6 +170,36 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       await expect(resolveTemplateForScene({ sceneSlug, catalogMap, r2 }))
         .rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
     }
+  })
+
+  it('requires verified per-slot explicit consent and honors revocation before submission', async () => {
+    const userId = await makeUser(db)
+    const photoId = await makeReadyPhoto(db, userId)
+    const { renderId } = await createRenderJob({ executor, userId, input: { source: 'scene',
+      sceneSlug: 'soft-focus', durationSeconds: 5, quality: '720p', photoIds: [photoId],
+      emailMeWhenReady: false, idempotencyKey: randomUUID() } })
+    const bind = () => executor.transaction(tx => bindFaces(tx, renderId))
+    await expect(bind()).rejects.toThrow('Verified adult')
+    await db.query(`insert into consent(photo_id,scene_id,slot,owner_ref,evidence_ref,owner_18_verified_at,
+      requester_18_verified_at,likeness_granted_at)
+      select $1,scene_id,'reference_1','owner','evidence',now(),now(),now() from renders where id=$2`, [photoId, renderId])
+    await expect(bind()).rejects.toThrow('Verified adult')
+    await db.query('update consent set explicit_granted_at=now() where photo_id=$1', [photoId])
+    await bind()
+    await requireFaces(executor, renderId, [photoId])
+    await expect(requireFaces(executor, renderId, [randomUUID()])).rejects.toThrow('Verified adult')
+    await db.query('update consent set revoked_at=now() where photo_id=$1', [photoId])
+    const submit = vi.fn()
+    const result = await orchestrateRender({ executor, renderId, provider: { name: 'runpod', submit, poll: vi.fn() },
+      review: { inspect: vi.fn(), limits: { similarity: 0.6, margin: 0.1, flicker: 1, jitter: 1,
+        seam: 1, skinDelta: 1, expressionRetention: 0.5 } } })
+    expect(result.status).toBe('failed')
+    expect((await db.query('select error_message from renders where id=$1', [renderId])).rows)
+      .toEqual([{ error_message: 'Verified adult consent required for every reference' }])
+    expect(submit).not.toHaveBeenCalled()
+    await db.exec('set role authenticated')
+    try { await expect(db.query('select * from consent')).rejects.toThrow() }
+    finally { await db.exec('reset role') }
   })
 
   it('refunds after two identity retakes and never accepts a success callback as QA', async () => {

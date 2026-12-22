@@ -11,6 +11,8 @@ async function main() {
   const sql = postgres(url, { max: 1, prepare: false })
   try {
     await sql.unsafe(buildCatalogSeedSql())
+    await sql`update public.scenes set content_label = case when slug='soft-focus' then 'explicit' else 'adult' end
+              where content_label='unreviewed' and slug in ('soft-focus','somewhere-together','holiday-at-home')`
     const [{ categories }] = await sql`select count(*)::int as categories from public.categories`
     const [{ scenes }] = await sql`select count(*)::int as scenes from public.scenes`
     const [{ links }] = await sql`select count(*)::int as links from public.scene_categories`

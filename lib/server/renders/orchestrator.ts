@@ -1,3 +1,4 @@
+import { requireFaces } from './consent'
 import { rejectReason, type Review } from './quality'
 import { reserveCall, settleCall } from './calls'
 import crypto from 'node:crypto'
@@ -163,6 +164,9 @@ function completeOutputs(outputs: { preview720Key: string; clean1080Key: string;
 async function finalizeRenderSuccess(params: {
   executor: SqlExecutor
   renderId: string
+  references: string[]
+  provider: string
+  callKey: string
   outputs: {
     preview720Key: string
     clean1080Key: string
@@ -200,6 +204,7 @@ async function finalizeRenderSuccess(params: {
       'select status from public.renders where id = $1 for update', [renderId],
     )
     if (locked.rows[0]?.status === 'ready') return false
+    if (params.provider !== 'mock') await requireFaces(tx, renderId, params.references)
     if (Number(render.peaches_cost) > 0) {
       await captureHoldInTx(tx, renderId, {
         label: render.scene_title ? `Render: ${render.scene_title}` : 'Render spend',
@@ -247,13 +252,15 @@ async function finalizeRenderSuccess(params: {
 
     for (const o of outRows) {
       await tx.query(
-        `insert into public.render_outputs (render_id, kind, r2_key, width, height, bytes, duration_ms, watermarked, codec)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `insert into public.render_outputs (render_id, kind, r2_key, width, height, bytes, duration_ms, watermarked, codec, provenance)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
          on conflict (render_id, kind) do update set
+           provenance = excluded.provenance,
            r2_key = excluded.r2_key,
            bytes = excluded.bytes,
            duration_ms = excluded.duration_ms`,
-        [renderId, o.kind, o.key, o.width, o.height, o.bytes, o.kind === 'poster' ? null : durMs, o.watermarked, o.codec],
+        [renderId, o.kind, o.key, o.width, o.height, o.bytes, o.kind === 'poster' ? null : durMs, o.watermarked, o.codec,
+          JSON.stringify({ disclosure: 'AI-generated', provider: params.provider, callKey: params.callKey })],
       )
     }
 
@@ -450,6 +457,7 @@ export async function orchestrateRender(params: {
     })
     if (provider.name !== 'mock' && !params.review) throw Error('Calibrated QA unavailable')
     const references = inRes.rows.map(row => row.photo_id)
+    if (provider.name !== 'mock') await requireFaces(executor, renderId, references)
     const canSign = Boolean(params.r2 || isR2Configured())
     const storage = canSign ? (params.r2 ?? getR2Storage()) : null
     const photos = await Promise.all(
@@ -547,6 +555,7 @@ export async function orchestrateRender(params: {
         }
       }
 
+      if (provider.name !== 'mock') await requireFaces(executor, renderId, references)
       const callKey = JSON.stringify([renderId, 'swap', render.attempt_count, take])
       const reserved = await reserveCall(executor, callKey, {
         renderId, shot: 0, take, seconds: parseInt(templateInfo.duration), loras: [],
@@ -690,6 +699,9 @@ export async function orchestrateRender(params: {
       await finalizeRenderSuccess({
         executor,
         renderId,
+        references,
+        provider: provider.name,
+        callKey,
         outputs: pollRes.outputs,
         costUsd: pollRes.costUsd,
       })

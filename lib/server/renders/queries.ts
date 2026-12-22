@@ -1,3 +1,4 @@
+import { requireFaces, MissingConsent } from './consent'
 import {
   InsufficientPeachesError,
   releaseHoldInTx,
@@ -60,12 +61,23 @@ type RawOutputRow = {
   bytes: string | number | null
   duration_ms: number | null
   watermarked: boolean
+  provenance: unknown
   codec: string | null
 }
 
 function toIso(v: string | Date | null | undefined): string | null {
   if (!v) return null
   return v instanceof Date ? v.toISOString() : String(v)
+}
+
+async function authorizeDelivery(db: SqlExecutor, row: RawRenderRow) {
+  if (row.provider === 'mock') return
+  try {
+    await requireFaces(db, row.id)
+  } catch (err) {
+    if (err instanceof MissingConsent) throw new RenderApiError(403, 'CONSENT_REQUIRED', err.message)
+    throw err
+  }
 }
 
 function mapSummary(row: RawRenderRow) {
@@ -180,8 +192,9 @@ export async function getRenderDetail(params: {
     throw new RenderApiError(403, 'FORBIDDEN', 'You do not have access to this render.')
   }
 
+  if (row.status === 'ready') await authorizeDelivery(params.executor, row)
   const outRes = await params.executor.query<RawOutputRow>(
-    'select id, kind, r2_key, width, height, bytes, duration_ms, watermarked, codec from public.render_outputs where render_id = $1 order by kind asc',
+    'select id, kind, r2_key, width, height, bytes, duration_ms, watermarked, codec, provenance from public.render_outputs where render_id = $1 order by kind asc',
     [row.id],
   )
 
@@ -191,7 +204,7 @@ export async function getRenderDetail(params: {
     outRes.rows.map(async out => {
       const hiddenClean = out.kind === 'clean_1080' && !row.unlocked && row.quality !== '1080p'
       let signedUrl: string | null = null
-      if (!hiddenClean && storage) {
+      if (row.status === 'ready' && !hiddenClean && storage) {
         try {
           const signed = await storage.createPresignedGetUrl({
             bucket: 'renders',
@@ -212,6 +225,7 @@ export async function getRenderDetail(params: {
         durationMs: out.duration_ms,
         watermarked: out.watermarked,
         codec: out.codec,
+        provenance: out.provenance,
         locked: hiddenClean,
         url: signedUrl,
       }
@@ -418,6 +432,7 @@ export async function unlockRenderClean(params: {
   if (row.status !== 'ready') {
     throw new RenderApiError(409, 'RENDER_NOT_READY', 'Only ready renders can be unlocked.')
   }
+  await authorizeDelivery(params.executor, row)
   if (row.unlocked) {
     throw new RenderApiError(409, 'ALREADY_UNLOCKED', 'Clean 1080p is already unlocked for this render.')
   }

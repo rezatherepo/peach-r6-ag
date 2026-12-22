@@ -1,3 +1,4 @@
+import { bindFaces, MissingConsent } from './consent'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
@@ -497,6 +498,15 @@ export async function createRenderJob(params: {
         [renderId, role, p.id, p.face_box ? JSON.stringify(p.face_box) : null],
       )
       await tx.query('update public.photos set used_in = used_in + 1 where id = $1', [p.id])
+    }
+
+    if (process.env.PIPELINE_MOCK !== 'true' && (process.env.RUNPOD_ENDPOINT_ID || process.env.NODE_ENV === 'production')) {
+      try {
+        await bindFaces(tx, renderId)
+      } catch (error) {
+        if (error instanceof MissingConsent) throw new RenderApiError(403, 'CONSENT_REQUIRED', error.message)
+        throw error
+      }
     }
 
     // Initial render_events row
