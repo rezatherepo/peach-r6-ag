@@ -1,13 +1,13 @@
-# Peach Studio — RunPod Serverless / Pod image for FaceFusion 3.7.1 (swap worker).
-# Build from the repo root:
-#   docker build -f worker/Dockerfile.faceswap -t peach-faceswap:3.7.1 .
-# Base image uses RunPod CUDA 12.4 runtime; pin an immutable digest before prod.
+# Peach Studio — Runpod Serverless Face-Swap Worker (FaceFusion 3.7.1 + Path E).
+# Build from repo root (Gate 5):
+#   docker build --platform linux/amd64 -f worker/Dockerfile.faceswap -t <DOCKERHUB_USER>/peach-faceswap:3.7.1 .
 FROM runpod/base:0.6.2-cuda12.4.1
 
 ENV FACEFUSION_DIR=/opt/facefusion \
     FACEFUSION_PYTHON=python3.11 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    GPU_HOURLY_USD=0.89
 
 # System dependencies: FFmpeg + OpenCV runtime libs + cuDNN 9 (required by ORT CUDA EP)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -69,21 +69,30 @@ else:
 PY
 RUN rm -rf "$FACEFUSION_DIR/facefusion/__pycache__"
 
-# Authoring + evaluation deps; force-reinstall onnxruntime-gpu==1.26.0 after
-# insightface (whose pip metadata pulls CPU `onnxruntime` and clobbers CUDA EP).
-RUN python3.11 -m pip install --no-cache-dir insightface opencv-python-headless numpy \
+# Serverless + authoring + evaluation deps; force-reinstall onnxruntime-gpu==1.26.0
+# after insightface (whose pip metadata pulls CPU `onnxruntime` and clobbers CUDA EP).
+RUN python3.11 -m pip install --no-cache-dir runpod insightface opencv-python-headless numpy \
     && python3.11 -m pip install --no-cache-dir --force-reinstall "onnxruntime-gpu==1.26.0"
 
-# Build-time CUDA gate (note: passes when CUDA libraries link; GPU runtime check happens on host)
+# Build-time CUDA gate (passes when CUDA libraries link; GPU runtime check happens on host)
 RUN python3.11 -c "import onnx, onnxruntime as ort; from onnx import helper, TensorProto; m = helper.make_model(helper.make_graph([helper.make_node('Identity', ['x'], ['y'])], 'g', [helper.make_tensor_value_info('x', TensorProto.FLOAT, [1])], [helper.make_tensor_value_info('y', TensorProto.FLOAT, [1])]), opset_imports=[helper.make_opsetid('', 13)]); m.ir_version = 7; s = ort.InferenceSession(m.SerializeToString(), providers=['CUDAExecutionProvider']); p = s.get_providers(); print('SESSION PROVIDERS:', p); assert p[0] == 'CUDAExecutionProvider', p"
 
+# Pre-download FaceFusion model weights for locked defaults:
+# hyperswap_1c_256 + real_esrgan_x2 (avoids cold-start download latency on Serverless)
+RUN cd "$FACEFUSION_DIR" \
+    && python3.11 facefusion.py force-download \
+        --processors face_swapper frame_enhancer \
+        --face-swapper-model hyperswap_1c_256 \
+        --frame-enhancer-model real_esrgan_x2
+
 COPY scripts/template-author.py /opt/worker/scripts/template-author.py
-COPY worker/faceswap.py worker/bakeoff.py /opt/worker/worker/
+COPY worker/faceswap.py worker/bakeoff.py worker/faceswap_handler.py /opt/worker/worker/
 
 RUN python3.11 -m py_compile \
     /opt/worker/scripts/template-author.py \
     /opt/worker/worker/faceswap.py \
-    /opt/worker/worker/bakeoff.py
+    /opt/worker/worker/bakeoff.py \
+    /opt/worker/worker/faceswap_handler.py
 
 WORKDIR /opt/worker
-CMD ["bash"]
+ENTRYPOINT ["python3.11", "-u", "/opt/worker/worker/faceswap_handler.py"]
