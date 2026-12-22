@@ -1,0 +1,233 @@
+[
+  {
+    "clip": "wan_clip_01",
+    "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+    "prompt_id": "fc51e8c5-89ad-4453-a531-c5e66dda921d",
+    "seed": 42,
+    "prompt_text": "Young woman smiling directly at the camera, gentle head turn, hair moving in a light breeze, slow camera push-in, soft studio light, cinematic, photorealistic, 24fps.",
+    "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+    "resolution": "720x1280",
+    "frames": 121,
+    "fps": 24,
+    "steps": 4,
+    "weight_dtype": "fp8_e4m3fn",
+    "unet_high": "wan2.2_i2v_A14b_high_noise_lightx2v.safetensors",
+    "unet_low": "wan2.2_i2v_A14b_low_noise_lightx2v.safetensors",
+    "lora_high": {
+      "name": "wan2.2_i2v_A14b_high_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 2.5
+    },
+    "lora_low": {
+      "name": "wan2.2_i2v_A14b_low_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 1.0
+    },
+    "svi_lora_high": null,
+    "svi_lora_low": null,
+    "cfg": 1.0,
+    "shift": 5.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "motion_latent_count": null,
+    "segments": [
+      {
+        "length": 121,
+        "seed": 42
+      }
+    ],
+    "start_image": "templates/gate2/woman_a_720x1280.png",
+    "comfy_load_image": "woman_a_720x1280.png",
+    "wall_s": 327.37,
+    "peak_vram_mb": 64931,
+    "cost_usd": 0.2446,
+    "outputs": [
+      "/workspace/ComfyUI/output/peach_wan_clip_01_00001.mp4"
+    ]
+  },
+  {
+    "clip": "explicit_wan",
+    "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+    "prompt_id": "b80b7a5a-5f6c-4c13-9d53-6788ca975173",
+    "seed": 42,
+    "prompt_text": "Nude young woman sitting on a sofa, smiling at the camera, subtle natural movements, gentle breathing, hair moving slightly, one hand resting on her thigh, soft window light, cinematic, photorealistic, 24fps.",
+    "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+    "resolution": "720x1280",
+    "frames": 121,
+    "fps": 24,
+    "steps": 4,
+    "weight_dtype": "fp8_e4m3fn",
+    "unet_high": "wan2.2_i2v_A14b_high_noise_lightx2v.safetensors",
+    "unet_low": "wan2.2_i2v_A14b_low_noise_lightx2v.safetensors",
+    "lora_high": {
+      "name": "wan2.2_i2v_A14b_high_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 2.5
+    },
+    "lora_low": {
+      "name": "wan2.2_i2v_A14b_low_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 1.0
+    },
+    "svi_lora_high": null,
+    "svi_lora_low": null,
+    "cfg": 1.0,
+    "shift": 5.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "motion_latent_count": null,
+    "segments": [
+      {
+        "length": 121,
+        "seed": 42
+      }
+    ],
+    "start_image": "templates/gate2/start/explicit_720x1280.png",
+    "comfy_load_image": "explicit_720x1280.png",
+    "wall_s": 339.4,
+    "peak_vram_mb": 64933,
+    "cost_usd": 0.2536,
+    "outputs": [
+      "/workspace/ComfyUI/output/peach_explicit_wan_00001.mp4"
+    ]
+  },
+  {
+    "clip": "wan_clip_8s",
+    "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
+    "prompt_id": "07d40396-577e-4bfb-90b5-8d8f17b005d8",
+    "seed": 42,
+    "prompt_text": "Young woman smiling directly at the camera, gentle head turn, hair moving in a light breeze, slow camera push-in, soft studio light, cinematic, photorealistic, 24fps.",
+    "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+    "resolution": "720x1280",
+    "frames": 193,
+    "fps": 24,
+    "steps": 4,
+    "weight_dtype": "fp8_e4m3fn",
+    "unet_high": "wan2.2_i2v_A14b_high_noise_lightx2v.safetensors",
+    "unet_low": "wan2.2_i2v_A14b_low_noise_lightx2v.safetensors",
+    "lora_high": {
+      "name": "wan2.2_i2v_A14b_high_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 2.5
+    },
+    "lora_low": {
+      "name": "wan2.2_i2v_A14b_low_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 1.0
+    },
+    "svi_lora_high": {
+      "name": "LoRAs/Stable-Video-Infinity/v2.0/SVI_v2_PRO_Wan2.2-I2V-A14B_HIGH_lora_rank_128_fp16.safetensors",
+      "strength": 1.0
+    },
+    "svi_lora_low": {
+      "name": "LoRAs/Stable-Video-Infinity/v2.0/SVI_v2_PRO_Wan2.2-I2V-A14B_LOW_lora_rank_128_fp16.safetensors",
+      "strength": 1.0
+    },
+    "cfg": 1.0,
+    "shift": 5.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "motion_latent_count": 1,
+    "segments": [
+      {
+        "length": 101,
+        "seed": 42
+      },
+      {
+        "length": 101,
+        "seed": 43
+      }
+    ],
+    "start_image": "templates/gate2/woman_a_720x1280.png",
+    "comfy_load_image": "woman_a_720x1280.png",
+    "wall_s": 309.36,
+    "peak_vram_mb": 64901,
+    "cost_usd": 0.2312,
+    "outputs": [
+      "/workspace/ComfyUI/output/peach_svi_8s_seg1_00001.mp4",
+      "/workspace/ComfyUI/output/peach_svi_8s_seg2_00001.mp4"
+    ]
+  },
+  {
+    "clip": "duo_wan",
+    "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+    "prompt_id": "7f529da7-3539-4135-8955-ee5f977d830e",
+    "seed": 42,
+    "prompt_text": "Two young women sitting side by side on a sofa, smiling at the camera, subtle head movements, hair moving gently, natural blinking, soft window light, cinematic, photorealistic, 24fps.",
+    "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+    "resolution": "720x1280",
+    "frames": 121,
+    "fps": 24,
+    "steps": 4,
+    "weight_dtype": "fp8_e4m3fn",
+    "unet_high": "wan2.2_i2v_A14b_high_noise_lightx2v.safetensors",
+    "unet_low": "wan2.2_i2v_A14b_low_noise_lightx2v.safetensors",
+    "lora_high": {
+      "name": "wan2.2_i2v_A14b_high_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 2.5
+    },
+    "lora_low": {
+      "name": "wan2.2_i2v_A14b_low_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 1.0
+    },
+    "svi_lora_high": null,
+    "svi_lora_low": null,
+    "cfg": 1.0,
+    "shift": 5.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "motion_latent_count": null,
+    "segments": [
+      {
+        "length": 121,
+        "seed": 42
+      }
+    ],
+    "start_image": "templates/gate2/start/duo_720x1280.png",
+    "comfy_load_image": "duo_720x1280.png",
+    "wall_s": 210.31,
+    "peak_vram_mb": 65652,
+    "cost_usd": 0.1571,
+    "outputs": [
+      "/workspace/ComfyUI/output/peach_duo_wan_00001.mp4"
+    ]
+  },
+  {
+    "clip": "trio_wan",
+    "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+    "prompt_id": "d4db7045-e784-437e-a252-c7256ab4f426",
+    "seed": 42,
+    "prompt_text": "Three young women sitting side by side on a sofa, all looking at the camera, smiling, subtle natural movements, hair moving gently, soft window light, cinematic, photorealistic, 24fps.",
+    "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+    "resolution": "720x1280",
+    "frames": 121,
+    "fps": 24,
+    "steps": 4,
+    "weight_dtype": "fp8_e4m3fn",
+    "unet_high": "wan2.2_i2v_A14b_high_noise_lightx2v.safetensors",
+    "unet_low": "wan2.2_i2v_A14b_low_noise_lightx2v.safetensors",
+    "lora_high": {
+      "name": "wan2.2_i2v_A14b_high_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 2.5
+    },
+    "lora_low": {
+      "name": "wan2.2_i2v_A14b_low_noise_lora_rank64_lightx2v_4step_1022.safetensors",
+      "strength": 1.0
+    },
+    "svi_lora_high": null,
+    "svi_lora_low": null,
+    "cfg": 1.0,
+    "shift": 5.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "motion_latent_count": null,
+    "segments": [
+      {
+        "length": 121,
+        "seed": 42
+      }
+    ],
+    "start_image": "templates/gate2/start/trio_720x1280.png",
+    "comfy_load_image": "trio_720x1280.png",
+    "wall_s": 198.2,
+    "peak_vram_mb": 66101,
+    "cost_usd": 0.1481,
+    "outputs": [
+      "/workspace/ComfyUI/output/peach_trio_wan_00001.mp4"
+    ]
+  }
+]
