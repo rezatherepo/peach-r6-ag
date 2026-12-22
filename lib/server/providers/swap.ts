@@ -496,7 +496,7 @@ export function createDefaultSwapProvider(options?: {
   durationMs?: number
   skipR2?: boolean
 }): SwapProvider {
-  if (process.env.PIPELINE_MOCK === 'true' || !process.env.RUNPOD_ENDPOINT_ID) {
+  if (process.env.PIPELINE_MOCK === 'true' || (!process.env.RUNPOD_ENDPOINT_ID && process.env.NODE_ENV !== 'production')) {
     return new MockSwapProvider(options)
   }
   return new RealSwapProvider()

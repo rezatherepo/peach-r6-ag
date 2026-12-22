@@ -1,3 +1,4 @@
+import { startHosted, type HostedGeneration } from './hosted'
 import { requireFaces } from './consent'
 import { rejectReason, type Review } from './quality'
 import { reserveCall, settleCall } from './calls'
@@ -164,6 +165,7 @@ function completeOutputs(outputs: { preview720Key: string; clean1080Key: string;
 async function finalizeRenderSuccess(params: {
   executor: SqlExecutor
   renderId: string
+  checkConsent: boolean
   references: string[]
   provider: string
   callKey: string
@@ -204,7 +206,7 @@ async function finalizeRenderSuccess(params: {
       'select status from public.renders where id = $1 for update', [renderId],
     )
     if (locked.rows[0]?.status === 'ready') return false
-    if (params.provider !== 'mock') await requireFaces(tx, renderId, params.references)
+    if (params.checkConsent) await requireFaces(tx, renderId, params.references)
     if (Number(render.peaches_cost) > 0) {
       await captureHoldInTx(tx, renderId, {
         label: render.scene_title ? `Render: ${render.scene_title}` : 'Render spend',
@@ -368,6 +370,7 @@ export async function finalizeRenderFailure(params: {
 export async function orchestrateRender(params: {
   executor: SqlExecutor
   renderId: string
+  hosted?: HostedGeneration
   review?: Review
   provider?: SwapProvider
   r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'createPresignedPutUrl' | 'getBuffer' | 'head'>
@@ -419,7 +422,7 @@ export async function orchestrateRender(params: {
     }
 
     // Resolve template contract (fallback to beta-explicit-solo/5s for freeform mock)
-    const templateInfo =
+    const base =
       render.source === 'scene' && render.scene_slug
         ? await resolveTemplateForScene({
             sceneSlug: render.scene_slug,
@@ -446,7 +449,7 @@ export async function orchestrateRender(params: {
        order by ri.role asc`,
       [renderId],
     )
-    const actorCount = templateInfo.metadata.actor_count
+    const actorCount = base.metadata.actor_count
     if (render.source === 'scene' && inRes.rows.length !== actorCount) {
       throw new Error('Missing or extra photo slots')
     }
@@ -455,13 +458,10 @@ export async function orchestrateRender(params: {
       if (row.role !== `reference_${index + 1}` || !key) throw new Error('Invalid ordered photo slot')
       return key
     })
-    if (provider.name !== 'mock' && !params.review) throw Error('Calibrated QA unavailable')
+    if ((params.hosted || provider.name !== 'mock') && !params.review) throw Error('Calibrated QA unavailable')
     const references = inRes.rows.map(row => row.photo_id)
     if (provider.name !== 'mock') await requireFaces(executor, renderId, references)
-    const faceMap = 'actors' in templateInfo.metadata ? templateInfo.metadata.actors.map((actor, slot) => ({
-      slot, actor: actor.actor_id, frame: actor.ref_frame, position: actor.ref_pos,
-    })) : undefined
-    if (provider.name !== 'mock' && (!('shot_rules' in templateInfo.metadata) || !templateInfo.metadata.shot_rules)) {
+    if (!params.hosted && provider.name !== 'mock' && (!('shot_rules' in base.metadata) || !base.metadata.shot_rules)) {
       throw Error('Template shot review required')
     }
     const canSign = Boolean(params.r2 || isR2Configured())
@@ -478,9 +478,16 @@ export async function orchestrateRender(params: {
       }),
     )
 
+    const generate = params.hosted
+      ? await startHosted(executor, params.hosted, renderId, references, base.videoKey, base.duration === '8s' ? 8 : 5)
+      : null
     const defaults = lockedSwapDefaultsForActors(Math.max(1, photos.length))
 
     for (const take of [0, 1, 2] as const) {
+      const templateInfo = generate ? { ...base, ...await generate(take) } : base
+      const faceMap = 'actors' in templateInfo.metadata ? templateInfo.metadata.actors.map((actor, slot) => ({
+        slot, actor: actor.actor_id, frame: actor.ref_frame, position: actor.ref_pos,
+      })) : undefined
       const outputId = take ? renderId + '/take-' + take : renderId
       // Contract v2: presign template GET URLs (scenes bucket) and output PUT URLs (renders bucket)
       const preview720Key = renderPreview720Key(outputId)
@@ -498,14 +505,14 @@ export async function orchestrateRender(params: {
         try {
           templateVideoUrl = (
             await storage.createPresignedGetUrl({
-              bucket: 'scenes',
+              bucket: generate ? 'renders' : 'scenes',
               key: templateInfo.videoKey,
               expiresIn: PRESIGN_WORKER_TTL_SECONDS,
             })
           ).url
           metadataUrl = (
             await storage.createPresignedGetUrl({
-              bucket: 'scenes',
+              bucket: generate ? 'renders' : 'scenes',
               key: templateInfo.metadataKey,
               expiresIn: PRESIGN_WORKER_TTL_SECONDS,
             })
@@ -515,7 +522,7 @@ export async function orchestrateRender(params: {
               async k =>
                 (
                   await storage.createPresignedGetUrl({
-                    bucket: 'scenes',
+                    bucket: generate ? 'renders' : 'scenes',
                     key: k,
                     expiresIn: PRESIGN_WORKER_TTL_SECONDS,
                   })
@@ -525,7 +532,7 @@ export async function orchestrateRender(params: {
           if (templateInfo.audioKey) {
             audioUrl = (
               await storage.createPresignedGetUrl({
-                bucket: 'scenes',
+                bucket: generate ? 'renders' : 'scenes',
                 key: templateInfo.audioKey,
                 expiresIn: PRESIGN_WORKER_TTL_SECONDS,
               })
@@ -561,7 +568,7 @@ export async function orchestrateRender(params: {
         }
       }
 
-      if (provider.name !== 'mock') await requireFaces(executor, renderId, references)
+      if (params.hosted || provider.name !== 'mock') await requireFaces(executor, renderId, references)
       const callKey = JSON.stringify([renderId, 'swap', render.attempt_count, take])
       const reserved = await reserveCall(executor, callKey, {
         renderId, shot: 0, take, seconds: parseInt(templateInfo.duration), loras: [],
@@ -706,6 +713,7 @@ export async function orchestrateRender(params: {
       await finalizeRenderSuccess({
         executor,
         renderId,
+        checkConsent: Boolean(params.hosted) || provider.name !== 'mock',
         references,
         provider: provider.name,
         callKey,

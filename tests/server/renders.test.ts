@@ -172,6 +172,51 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     }
   })
 
+  it('meters approved hosted generation through swap, delivery and cost reporting', async () => {
+    const userId = await makeUser(db)
+    const photoId = await makeReadyPhoto(db, userId)
+    const { renderId } = await createRenderJob({ executor, userId, input: { source: 'scene',
+      sceneSlug: 'soft-focus', durationSeconds: 5, quality: '720p', photoIds: [photoId],
+      emailMeWhenReady: false, idempotencyKey: randomUUID() } })
+    await db.query(`insert into consent(photo_id,scene_id,slot,owner_ref,evidence_ref,owner_18_verified_at,
+      requester_18_verified_at,likeness_granted_at,explicit_granted_at)
+      select $1,scene_id,'reference_1','person','audit',now(),now(),now(),now() from renders where id=$2`, [photoId, renderId])
+    await executor.transaction(tx => bindFaces(tx, renderId))
+    const root = 'renders/' + renderId + '/'
+    const metadata = JSON.parse(readFileSync('templates/beta/beta-explicit-solo/5s/metadata.json', 'utf8'))
+    metadata.shot_rules = { maxYawDegrees: 30, slowHeadMotion: true, handsClear: true, facesVisible: true }
+    const events: string[] = []
+    const provider = new MockSwapProvider({ durationMs: 0, skipR2: true })
+    const submit = vi.spyOn(provider, 'submit')
+    const result = await orchestrateRender({ executor, renderId, provider, pollIntervalMs: 0, hosted: {
+      endpoints: candidates.map(e => ({ ...e, verified: true, content_label: 'uncensored' })),
+      loras: [], adapters: {
+        spicyapi: async () => { events.push('still'); return { status: 'success', costUsd: 0.1, rawAsset: root + 'frame' } },
+        sogni: async (_, request) => {
+          events.push(request.assetKey)
+          return { status: 'success', costUsd: 1, rawAsset: root + 'video' }
+        },
+      },
+      approve: async () => { events.push('approve'); return true },
+      prepare: async clips => ({ metadata, videoKey: clips[0], metadataKey: root + 'meta',
+        maskKeys: [root + 'mask'], audioKey: null }),
+    }, review: {
+      limits: { similarity: 0.6, margin: 0.1, flicker: 1, jitter: 1, seam: 1, skinDelta: 1, expressionRetention: 0.5 },
+      inspect: async () => ({ score: 90, slots: [Array.from({ length: 121 }, (_, index) => ({
+        index, referenceId: photoId, arcfaceCosine: 0.9, runnerUpCosine: 0.2, flicker: 0, jitter: 0,
+        seam: 0, skinDelta: 0, expressionRetention: 1,
+      }))] }),
+    } })
+    expect(result.status).toBe('ready')
+    expect(events).toEqual(['still', 'approve', root + 'frame'])
+    expect(submit.mock.calls[0][0].templateVideoPath).toBe(root + 'video')
+    expect((await db.query('select * from provider_calls where render_id=$1', [renderId])).rows).toHaveLength(3)
+    const detail = await getRenderDetail({ executor, userId, renderId })
+    expect(detail.outputs[0].provenance).toMatchObject({ disclosure: 'AI-generated' })
+    const cost = (await db.query<{ usd: number }>('select sum(cost_usd)::float as usd from provider_calls')).rows[0]
+    expect(await costPerAcceptedClip(executor)).toBeCloseTo(cost.usd)
+  })
+
   it('requires verified per-slot explicit consent and honors revocation before submission', async () => {
     const userId = await makeUser(db)
     const photoId = await makeReadyPhoto(db, userId)
