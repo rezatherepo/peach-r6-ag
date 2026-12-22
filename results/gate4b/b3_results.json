@@ -1,0 +1,861 @@
+[
+  {
+    "clip": "beta-explicit-solo_8s",
+    "slug": "beta-explicit-solo",
+    "duration": "8s",
+    "expected_actors": 1,
+    "poster_bytes": 74703,
+    "author_wall_s": 62.66,
+    "author": {
+      "width": 720,
+      "height": 1280,
+      "fps": 24.0,
+      "frame_count": 193,
+      "duration_seconds": 8.042,
+      "actor_count": 1,
+      "authoring_warnings": [],
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 8,
+          "ref_pos": 0,
+          "bbox": [
+            298,
+            205,
+            497,
+            494
+          ],
+          "face_size_px": 199,
+          "gender_guess": "female",
+          "z_order": 0,
+          "mask_video_path": "masks/actor_1.mp4"
+        }
+      ]
+    },
+    "template_qa": {
+      "template_dir": "/workspace/peach-g4b/templates/beta/beta-explicit-solo/8s",
+      "slug": "beta-explicit-solo",
+      "duration": "8s",
+      "frame_count": 193,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120,
+        144,
+        168,
+        192
+      ],
+      "yunet_face_counts": {
+        "0": 1,
+        "24": 1,
+        "48": 1,
+        "72": 1,
+        "96": 1,
+        "120": 1,
+        "144": 1,
+        "168": 1,
+        "192": 2
+      },
+      "luma_mean_clip": 108.36,
+      "contrast_frame0": 46.8,
+      "contrast_median": 16.88,
+      "contrast_cutoff_60pct": 28.08,
+      "contrast_min": 14.9,
+      "contrast_min_frame": 52,
+      "contrast_min_ratio_vs_median": 0.8826,
+      "contrast_min_ratio_vs_frame0": 0.3185,
+      "contrast_min_ratio": 0.3185,
+      "haze_flag": true,
+      "haze_frame_count": 100,
+      "haze_frames_sample": [
+        {
+          "frame": 1,
+          "luma_mean": 105.18,
+          "contrast_std": 20.38
+        },
+        {
+          "frame": 2,
+          "luma_mean": 106.0,
+          "contrast_std": 16.61
+        },
+        {
+          "frame": 3,
+          "luma_mean": 105.57,
+          "contrast_std": 16.2
+        },
+        {
+          "frame": 4,
+          "luma_mean": 105.71,
+          "contrast_std": 15.92
+        },
+        {
+          "frame": 5,
+          "luma_mean": 107.01,
+          "contrast_std": 16.43
+        },
+        {
+          "frame": 6,
+          "luma_mean": 104.34,
+          "contrast_std": 16.9
+        },
+        {
+          "frame": 7,
+          "luma_mean": 103.45,
+          "contrast_std": 17.12
+        },
+        {
+          "frame": 8,
+          "luma_mean": 102.09,
+          "contrast_std": 16.47
+        },
+        {
+          "frame": 9,
+          "luma_mean": 105.02,
+          "contrast_std": 16.8
+        },
+        {
+          "frame": 10,
+          "luma_mean": 104.32,
+          "contrast_std": 16.88
+        }
+      ],
+      "template_self_similarity_min": 0.6582,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 8,
+          "face_size_px": 199,
+          "template_self_similarity_min": 0.6582,
+          "template_self_similarity_mean": 0.7607,
+          "worst_frame": 120,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.757,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.8656,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.8703,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.826,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.8385,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.6582,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.6614,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.6727,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.6962,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": false
+    },
+    "swap": {
+      "mode": "mask_crop",
+      "variant": "hyperswap_1c_256",
+      "pixel_boost": "512x512",
+      "startup_ms": 878,
+      "per_actor_ms": [
+        261724
+      ],
+      "total_ms": 276462,
+      "wall_s": 276.46,
+      "fps": 0.7,
+      "peak_disk_mb": 199.4,
+      "peak_vram_mb": 7431,
+      "cost_usd": 0.2066,
+      "output_video": "results/gate4b/beta-explicit-solo_8s_swapped.mp4"
+    },
+    "metrics_720p": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6503,
+          "arcface_p10": 0.6352,
+          "orig_actor_sim_mean": 0.0976,
+          "swap_liveness_drop": 0.9024,
+          "flicker_mean": 0.0171
+        }
+      ],
+      "trio_misrouted_frames": 0
+    },
+    "four_up_png": "results/gate4b/beta-explicit-solo_8s_4up.png",
+    "path_E_1080p": {
+      "esrgan_s": 87.32,
+      "lanczos_encode_s": 2.61,
+      "wall_s": 89.93,
+      "peak_vram_mb": 6608,
+      "cost_usd": 0.0672,
+      "size_bytes": 3272742,
+      "metrics_1080p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.633,
+            "arcface_p10": 0.6181,
+            "orig_actor_sim_mean": 0.0992,
+            "swap_liveness_drop": 0.9008,
+            "flicker_mean": 0.0262
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "arcface_deltas": [
+        {
+          "actor_id": "actor_1",
+          "arcface_720p": 0.6503,
+          "arcface_1080p": 0.633,
+          "delta": -0.0173
+        }
+      ],
+      "output_video": "results/gate4b/beta-explicit-solo_8s_pathE_1080p.mp4"
+    }
+  },
+  {
+    "clip": "beta-duo_8s",
+    "slug": "beta-duo",
+    "duration": "8s",
+    "expected_actors": 2,
+    "poster_bytes": 88582,
+    "author_wall_s": 9.84,
+    "author": {
+      "width": 720,
+      "height": 1280,
+      "fps": 24.0,
+      "frame_count": 193,
+      "duration_seconds": 8.042,
+      "actor_count": 2,
+      "authoring_warnings": [],
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 152,
+          "ref_pos": 0,
+          "bbox": [
+            243,
+            504,
+            439,
+            777
+          ],
+          "face_size_px": 196,
+          "gender_guess": "female",
+          "z_order": 1,
+          "mask_video_path": "masks/actor_1.mp4"
+        },
+        {
+          "actor_id": "actor_2",
+          "ref_frame": 148,
+          "ref_pos": 1,
+          "bbox": [
+            472,
+            518,
+            660,
+            769
+          ],
+          "face_size_px": 188,
+          "gender_guess": "female",
+          "z_order": 0,
+          "mask_video_path": "masks/actor_2.mp4"
+        }
+      ]
+    },
+    "template_qa": {
+      "template_dir": "/workspace/peach-g4b/templates/beta/beta-duo/8s",
+      "slug": "beta-duo",
+      "duration": "8s",
+      "frame_count": 193,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120,
+        144,
+        168,
+        192
+      ],
+      "yunet_face_counts": {
+        "0": 2,
+        "24": 2,
+        "48": 2,
+        "72": 2,
+        "96": 2,
+        "120": 2,
+        "144": 2,
+        "168": 2,
+        "192": 2
+      },
+      "luma_mean_clip": 131.85,
+      "contrast_frame0": 62.66,
+      "contrast_median": 51.06,
+      "contrast_cutoff_60pct": 37.6,
+      "contrast_min": 28.99,
+      "contrast_min_frame": 3,
+      "contrast_min_ratio_vs_median": 0.5677,
+      "contrast_min_ratio_vs_frame0": 0.4626,
+      "contrast_min_ratio": 0.4626,
+      "haze_flag": true,
+      "haze_frame_count": 3,
+      "haze_frames_sample": [
+        {
+          "frame": 2,
+          "luma_mean": 122.24,
+          "contrast_std": 30.12
+        },
+        {
+          "frame": 3,
+          "luma_mean": 122.26,
+          "contrast_std": 28.99
+        },
+        {
+          "frame": 4,
+          "luma_mean": 124.7,
+          "contrast_std": 33.54
+        }
+      ],
+      "template_self_similarity_min": 0.639,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 152,
+          "face_size_px": 196,
+          "template_self_similarity_min": 0.639,
+          "template_self_similarity_mean": 0.7936,
+          "worst_frame": 96,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.6463,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.6716,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.7032,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.6987,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.639,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.9382,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.9603,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.9524,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.9327,
+              "face_missing": false
+            }
+          ]
+        },
+        {
+          "actor_id": "actor_2",
+          "ref_frame": 148,
+          "face_size_px": 188,
+          "template_self_similarity_min": 0.6519,
+          "template_self_similarity_mean": 0.7997,
+          "worst_frame": 72,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.7482,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.6753,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.6841,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.6519,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.6877,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.8798,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.9733,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.9539,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.9431,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": false
+    },
+    "swap": {
+      "mode": "mask_first",
+      "variant": "hyperswap_1c_256",
+      "pixel_boost": "512x512",
+      "startup_ms": 747,
+      "per_actor_ms": [
+        126892,
+        115522
+      ],
+      "total_ms": 276879,
+      "wall_s": 276.88,
+      "fps": 0.7,
+      "peak_disk_mb": 193.6,
+      "peak_vram_mb": 8060,
+      "cost_usd": 0.2069,
+      "output_video": "results/gate4b/beta-duo_8s_swapped.mp4"
+    },
+    "metrics_720p": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6828,
+          "arcface_p10": 0.6677,
+          "orig_actor_sim_mean": 0.1562,
+          "swap_liveness_drop": 0.8438,
+          "flicker_mean": 0.0279
+        },
+        {
+          "actor_id": "actor_2",
+          "arcface_mean": 0.692,
+          "arcface_p10": 0.6646,
+          "orig_actor_sim_mean": 0.0993,
+          "swap_liveness_drop": 0.9007,
+          "flicker_mean": 0.0256
+        }
+      ],
+      "trio_misrouted_frames": 0
+    },
+    "four_up_png": "results/gate4b/beta-duo_8s_4up.png",
+    "path_E_1080p": null
+  },
+  {
+    "clip": "beta-trio_8s",
+    "slug": "beta-trio",
+    "duration": "8s",
+    "expected_actors": 3,
+    "poster_bytes": 97535,
+    "author_wall_s": 12.68,
+    "author": {
+      "width": 720,
+      "height": 1280,
+      "fps": 24.0,
+      "frame_count": 193,
+      "duration_seconds": 8.042,
+      "actor_count": 3,
+      "authoring_warnings": [],
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 180,
+          "ref_pos": 0,
+          "bbox": [
+            162,
+            496,
+            330,
+            734
+          ],
+          "face_size_px": 168,
+          "gender_guess": "female",
+          "z_order": 2,
+          "mask_video_path": "masks/actor_1.mp4"
+        },
+        {
+          "actor_id": "actor_2",
+          "ref_frame": 88,
+          "ref_pos": 1,
+          "bbox": [
+            357,
+            497,
+            520,
+            735
+          ],
+          "face_size_px": 163,
+          "gender_guess": "female",
+          "z_order": 1,
+          "mask_video_path": "masks/actor_2.mp4"
+        },
+        {
+          "actor_id": "actor_3",
+          "ref_frame": 76,
+          "ref_pos": 2,
+          "bbox": [
+            572,
+            503,
+            716,
+            751
+          ],
+          "face_size_px": 144,
+          "gender_guess": "female",
+          "z_order": 0,
+          "mask_video_path": "masks/actor_3.mp4"
+        }
+      ]
+    },
+    "template_qa": {
+      "template_dir": "/workspace/peach-g4b/templates/beta/beta-trio/8s",
+      "slug": "beta-trio",
+      "duration": "8s",
+      "frame_count": 193,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120,
+        144,
+        168,
+        192
+      ],
+      "yunet_face_counts": {
+        "0": 3,
+        "24": 3,
+        "48": 3,
+        "72": 3,
+        "96": 3,
+        "120": 2,
+        "144": 3,
+        "168": 3,
+        "192": 3
+      },
+      "luma_mean_clip": 129.58,
+      "contrast_frame0": 68.57,
+      "contrast_median": 56.79,
+      "contrast_cutoff_60pct": 41.14,
+      "contrast_min": 40.0,
+      "contrast_min_frame": 3,
+      "contrast_min_ratio_vs_median": 0.7043,
+      "contrast_min_ratio_vs_frame0": 0.5834,
+      "contrast_min_ratio": 0.5834,
+      "haze_flag": true,
+      "haze_frame_count": 3,
+      "haze_frames_sample": [
+        {
+          "frame": 2,
+          "luma_mean": 117.76,
+          "contrast_std": 40.25
+        },
+        {
+          "frame": 3,
+          "luma_mean": 116.35,
+          "contrast_std": 40.0
+        },
+        {
+          "frame": 4,
+          "luma_mean": 116.84,
+          "contrast_std": 40.74
+        }
+      ],
+      "template_self_similarity_min": 0.5297,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 180,
+          "face_size_px": 168,
+          "template_self_similarity_min": 0.6142,
+          "template_self_similarity_mean": 0.8036,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.6142,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.6607,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.7202,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.7603,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.7093,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.911,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.948,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.9567,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.9516,
+              "face_missing": false
+            }
+          ]
+        },
+        {
+          "actor_id": "actor_2",
+          "ref_frame": 88,
+          "face_size_px": 163,
+          "template_self_similarity_min": 0.5297,
+          "template_self_similarity_mean": 0.7184,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.5297,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.6592,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.7739,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.8162,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.8382,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.7123,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.7234,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.6932,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.7195,
+              "face_missing": false
+            }
+          ]
+        },
+        {
+          "actor_id": "actor_3",
+          "ref_frame": 76,
+          "face_size_px": 144,
+          "template_self_similarity_min": 0.5721,
+          "template_self_similarity_mean": 0.7412,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.5721,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.6724,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.8338,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.8459,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.8221,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.7634,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.756,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.7319,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.6731,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": false
+    },
+    "swap": {
+      "mode": "mask_first",
+      "variant": "hyperswap_1c_256",
+      "pixel_boost": "512x512",
+      "startup_ms": 767,
+      "per_actor_ms": [
+        135320,
+        128941,
+        134767
+      ],
+      "total_ms": 450149,
+      "wall_s": 450.15,
+      "fps": 0.43,
+      "peak_disk_mb": 188.8,
+      "peak_vram_mb": 8596,
+      "cost_usd": 0.3364,
+      "output_video": "results/gate4b/beta-trio_8s_swapped.mp4"
+    },
+    "metrics_720p": {
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6479,
+          "arcface_p10": 0.6213,
+          "orig_actor_sim_mean": 0.2206,
+          "swap_liveness_drop": 0.7794,
+          "flicker_mean": 0.0248
+        },
+        {
+          "actor_id": "actor_2",
+          "arcface_mean": 0.7191,
+          "arcface_p10": 0.6983,
+          "orig_actor_sim_mean": 0.1932,
+          "swap_liveness_drop": 0.8068,
+          "flicker_mean": 0.0335
+        },
+        {
+          "actor_id": "actor_3",
+          "arcface_mean": 0.6514,
+          "arcface_p10": 0.6238,
+          "orig_actor_sim_mean": 0.156,
+          "swap_liveness_drop": 0.844,
+          "flicker_mean": 0.0305
+        }
+      ],
+      "trio_misrouted_frames": 0
+    },
+    "four_up_png": "results/gate4b/beta-trio_8s_4up.png",
+    "path_E_1080p": null
+  }
+]

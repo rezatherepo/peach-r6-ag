@@ -1,0 +1,16 @@
+{
+  "clip": "beta-trio_8s",
+  "slug": "beta-trio",
+  "duration": 8,
+  "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
+  "prompt_id": "835ff84d-cbb7-4dc2-a1bd-31259fbcc132",
+  "seed": 3302,
+  "prompt_text": "Three young women sitting steadily side by side on a sofa, steady locked camera, consistent soft warm window light, continuous soft smiles looking at the camera, gentle blinking, minimal natural posture sway, hair resting softly, photorealistic, 24fps.",
+  "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, lighting change, color shift, washed out, hazy, fade, scene cut",
+  "resolution": "720x1280",
+  "fps": 24,
+  "start_image": "templates/gate2/start/trio-start-20261222-051809.png",
+  "wall_s": 306.31,
+  "cost_usd": 0.2289,
+  "output_video": "/workspace/peach-g4b/templates/beta/beta-trio/8s/video.mp4"
+}

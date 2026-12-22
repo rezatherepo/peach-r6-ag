@@ -1,0 +1,185 @@
+{
+  "thresholds": {
+    "template_self_similarity_min": 0.5,
+    "haze_contrast_ratio": 0.6
+  },
+  "yunet_model": ".cache/models/face_detection_yunet_2023mar.onnx",
+  "templates": [
+    {
+      "template_dir": "/workspace/peach-g4b/templates/beta/beta-duo/8s",
+      "slug": "beta-duo",
+      "duration": "8s",
+      "frame_count": 193,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120,
+        144,
+        168,
+        192
+      ],
+      "yunet_face_counts": {
+        "0": 2,
+        "24": 2,
+        "48": 2,
+        "72": 2,
+        "96": 2,
+        "120": 2,
+        "144": 2,
+        "168": 2,
+        "192": 2
+      },
+      "luma_mean_clip": 131.85,
+      "contrast_frame0": 62.66,
+      "contrast_median": 51.06,
+      "contrast_cutoff_60pct": 37.6,
+      "contrast_min": 28.99,
+      "contrast_min_frame": 3,
+      "contrast_min_ratio_vs_median": 0.5677,
+      "contrast_min_ratio_vs_frame0": 0.4626,
+      "contrast_min_ratio": 0.4626,
+      "haze_flag": true,
+      "haze_frame_count": 3,
+      "haze_frames_sample": [
+        {
+          "frame": 2,
+          "luma_mean": 122.24,
+          "contrast_std": 30.12
+        },
+        {
+          "frame": 3,
+          "luma_mean": 122.26,
+          "contrast_std": 28.99
+        },
+        {
+          "frame": 4,
+          "luma_mean": 124.7,
+          "contrast_std": 33.54
+        }
+      ],
+      "template_self_similarity_min": 0.639,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 152,
+          "face_size_px": 196,
+          "template_self_similarity_min": 0.639,
+          "template_self_similarity_mean": 0.7936,
+          "worst_frame": 96,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.6463,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.6716,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.7032,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.6987,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.639,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.9382,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.9603,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.9524,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.9327,
+              "face_missing": false
+            }
+          ]
+        },
+        {
+          "actor_id": "actor_2",
+          "ref_frame": 148,
+          "face_size_px": 188,
+          "template_self_similarity_min": 0.6519,
+          "template_self_similarity_mean": 0.7997,
+          "worst_frame": 72,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.7482,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.6753,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.6841,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.6519,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.6877,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.8798,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.9733,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.9539,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.9431,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": false
+    }
+  ]
+}

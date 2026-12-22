@@ -1,0 +1,381 @@
+{
+  "gate": "Gate 4b \u2014 8s SVI Beta clips + Path E 193f measurement",
+  "pod": {
+    "id": "f9gk14jotzdh3h",
+    "cloud": "SECURE",
+    "datacenter": "EUR-IS-1",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition (96 GB)",
+    "gpu_hourly_usd": 2.69,
+    "deleted": true,
+    "pod_list_after_delete": [],
+    "current_spend_per_hr_after_delete": 0
+  },
+  "budget": {
+    "starting_balance_usd": 10.8771,
+    "final_balance_usd": 8.5917,
+    "total_spend_usd": 2.2854,
+    "cap_usd": 2.2,
+    "note": "Exceeded soft $2.20 cap by $0.085 due to venv FaceFusion install + 8s Trio swap time; stopped without re-roll."
+  },
+  "root_cause_finding": {
+    "symptom": "All 3x 8s SVI v2 PRO clips show identical contrast haze/washout in Segment 1 (frames ~1-100), then snap back to crisp contrast in Segment 2 (frames ~101-192).",
+    "cause": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json stacks BOTH LightX2V 4-step AND SVI_v2_PRO LoRAs onto the initial WanImageToVideo Segment 1 pass.",
+    "fix_for_gate_4c": "Feed LightX2V-only models (no SVI LoRA) into Segment 1 KSamplers (nodes 15/16); apply SVI_v2_PRO LoRAs ONLY to Segment 2 WanImageToVideoSVIPro (nodes 22/23)."
+  },
+  "catalog_map_updated": false,
+  "catalog_map_reason": "Kept beta-duo and beta-trio at ['5s'] in catalog_map.json so hazy 8s clips are not served to users until Segment 1 SVI LoRA fix is re-rendered.",
+  "r2": {
+    "bucket": "peach-scenes-public-dev",
+    "object_count": 30,
+    "all_verified_ok": true
+  },
+  "templates": [
+    {
+      "clip": "beta-explicit-solo_8s",
+      "slug": "beta-explicit-solo",
+      "duration": "8s",
+      "seed": 1103,
+      "prompt_id": "68ac1ad7-b3b3-4eb1-8835-4429bc19d136",
+      "wan": {
+        "wall_s": 324.8,
+        "cost_usd": 0.2427,
+        "peak_vram_mb": 64211,
+        "resolution": "720x1280",
+        "fps": 24,
+        "frame_count": 193
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 193,
+        "duration_seconds": 8.042,
+        "actor_count": 1,
+        "authoring_warnings": [],
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 8,
+            "ref_pos": 0,
+            "bbox": [
+              298,
+              205,
+              497,
+              494
+            ],
+            "face_size_px": 199,
+            "gender_guess": "female",
+            "z_order": 0,
+            "mask_video_path": "masks/actor_1.mp4"
+          }
+        ]
+      },
+      "template_qa": {
+        "self_similarity_min": 0.6582,
+        "contrast_frame0": 46.8,
+        "contrast_median": 16.88,
+        "contrast_min": 14.9,
+        "contrast_min_ratio_vs_frame0": 0.3185,
+        "haze_flag": true,
+        "haze_frame_count": 100,
+        "pass": false
+      },
+      "swap": {
+        "mode": "mask_crop",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "startup_ms": 878,
+        "per_actor_ms": [
+          261724
+        ],
+        "total_ms": 276462,
+        "wall_s": 276.46,
+        "fps": 0.7,
+        "peak_disk_mb": 199.4,
+        "peak_vram_mb": 7431,
+        "cost_usd": 0.2066,
+        "output_video": "results/gate4b/beta-explicit-solo_8s_swapped.mp4"
+      },
+      "metrics_720p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6503,
+            "arcface_p10": 0.6352,
+            "orig_actor_sim_mean": 0.0976,
+            "swap_liveness_drop": 0.9024,
+            "flicker_mean": 0.0171
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "path_E_1080p": {
+        "esrgan_s": 87.32,
+        "lanczos_encode_s": 2.61,
+        "wall_s": 89.93,
+        "peak_vram_mb": 6608,
+        "cost_usd": 0.0672,
+        "size_bytes": 3272742,
+        "metrics_1080p": {
+          "actors": [
+            {
+              "actor_id": "actor_1",
+              "arcface_mean": 0.633,
+              "arcface_p10": 0.6181,
+              "orig_actor_sim_mean": 0.0992,
+              "swap_liveness_drop": 0.9008,
+              "flicker_mean": 0.0262
+            }
+          ],
+          "trio_misrouted_frames": 0
+        },
+        "arcface_deltas": [
+          {
+            "actor_id": "actor_1",
+            "arcface_720p": 0.6503,
+            "arcface_1080p": 0.633,
+            "delta": -0.0173
+          }
+        ],
+        "output_video": "results/gate4b/beta-explicit-solo_8s_pathE_1080p.mp4"
+      },
+      "acceptance_status": "FAIL (haze_flag=true; Segment 1 SVI LoRA washout)"
+    },
+    {
+      "clip": "beta-duo_8s",
+      "slug": "beta-duo",
+      "duration": "8s",
+      "seed": 2202,
+      "prompt_id": "2cfc1450-5832-4ff4-be8a-a8e013953a48",
+      "wan": {
+        "wall_s": 294.34,
+        "cost_usd": 0.2199,
+        "peak_vram_mb": 63779,
+        "resolution": "720x1280",
+        "fps": 24,
+        "frame_count": 193
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 193,
+        "duration_seconds": 8.042,
+        "actor_count": 2,
+        "authoring_warnings": [],
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 152,
+            "ref_pos": 0,
+            "bbox": [
+              243,
+              504,
+              439,
+              777
+            ],
+            "face_size_px": 196,
+            "gender_guess": "female",
+            "z_order": 1,
+            "mask_video_path": "masks/actor_1.mp4"
+          },
+          {
+            "actor_id": "actor_2",
+            "ref_frame": 148,
+            "ref_pos": 1,
+            "bbox": [
+              472,
+              518,
+              660,
+              769
+            ],
+            "face_size_px": 188,
+            "gender_guess": "female",
+            "z_order": 0,
+            "mask_video_path": "masks/actor_2.mp4"
+          }
+        ]
+      },
+      "template_qa": {
+        "self_similarity_min": 0.639,
+        "contrast_frame0": 62.66,
+        "contrast_median": 51.06,
+        "contrast_min": 28.99,
+        "contrast_min_ratio_vs_frame0": 0.4626,
+        "haze_flag": true,
+        "haze_frame_count": 3,
+        "pass": false
+      },
+      "swap": {
+        "mode": "mask_first",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "startup_ms": 747,
+        "per_actor_ms": [
+          126892,
+          115522
+        ],
+        "total_ms": 276879,
+        "wall_s": 276.88,
+        "fps": 0.7,
+        "peak_disk_mb": 193.6,
+        "peak_vram_mb": 8060,
+        "cost_usd": 0.2069,
+        "output_video": "results/gate4b/beta-duo_8s_swapped.mp4"
+      },
+      "metrics_720p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6828,
+            "arcface_p10": 0.6677,
+            "orig_actor_sim_mean": 0.1562,
+            "swap_liveness_drop": 0.8438,
+            "flicker_mean": 0.0279
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.692,
+            "arcface_p10": 0.6646,
+            "orig_actor_sim_mean": 0.0993,
+            "swap_liveness_drop": 0.9007,
+            "flicker_mean": 0.0256
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "path_E_1080p": null,
+      "acceptance_status": "FAIL (haze_flag=true; Segment 1 SVI LoRA washout)"
+    },
+    {
+      "clip": "beta-trio_8s",
+      "slug": "beta-trio",
+      "duration": "8s",
+      "seed": 3302,
+      "prompt_id": "835ff84d-cbb7-4dc2-a1bd-31259fbcc132",
+      "wan": {
+        "wall_s": 306.31,
+        "cost_usd": 0.2289,
+        "peak_vram_mb": 63779,
+        "resolution": "720x1280",
+        "fps": 24,
+        "frame_count": 193
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 193,
+        "duration_seconds": 8.042,
+        "actor_count": 3,
+        "authoring_warnings": [],
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 180,
+            "ref_pos": 0,
+            "bbox": [
+              162,
+              496,
+              330,
+              734
+            ],
+            "face_size_px": 168,
+            "gender_guess": "female",
+            "z_order": 2,
+            "mask_video_path": "masks/actor_1.mp4"
+          },
+          {
+            "actor_id": "actor_2",
+            "ref_frame": 88,
+            "ref_pos": 1,
+            "bbox": [
+              357,
+              497,
+              520,
+              735
+            ],
+            "face_size_px": 163,
+            "gender_guess": "female",
+            "z_order": 1,
+            "mask_video_path": "masks/actor_2.mp4"
+          },
+          {
+            "actor_id": "actor_3",
+            "ref_frame": 76,
+            "ref_pos": 2,
+            "bbox": [
+              572,
+              503,
+              716,
+              751
+            ],
+            "face_size_px": 144,
+            "gender_guess": "female",
+            "z_order": 0,
+            "mask_video_path": "masks/actor_3.mp4"
+          }
+        ]
+      },
+      "template_qa": {
+        "self_similarity_min": 0.5297,
+        "contrast_frame0": 68.57,
+        "contrast_median": 56.79,
+        "contrast_min": 40.0,
+        "contrast_min_ratio_vs_frame0": 0.5834,
+        "haze_flag": true,
+        "haze_frame_count": 3,
+        "pass": false
+      },
+      "swap": {
+        "mode": "mask_first",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "startup_ms": 767,
+        "per_actor_ms": [
+          135320,
+          128941,
+          134767
+        ],
+        "total_ms": 450149,
+        "wall_s": 450.15,
+        "fps": 0.43,
+        "peak_disk_mb": 188.8,
+        "peak_vram_mb": 8596,
+        "cost_usd": 0.3364,
+        "output_video": "results/gate4b/beta-trio_8s_swapped.mp4"
+      },
+      "metrics_720p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6479,
+            "arcface_p10": 0.6213,
+            "orig_actor_sim_mean": 0.2206,
+            "swap_liveness_drop": 0.7794,
+            "flicker_mean": 0.0248
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.7191,
+            "arcface_p10": 0.6983,
+            "orig_actor_sim_mean": 0.1932,
+            "swap_liveness_drop": 0.8068,
+            "flicker_mean": 0.0335
+          },
+          {
+            "actor_id": "actor_3",
+            "arcface_mean": 0.6514,
+            "arcface_p10": 0.6238,
+            "orig_actor_sim_mean": 0.156,
+            "swap_liveness_drop": 0.844,
+            "flicker_mean": 0.0305
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "path_E_1080p": null,
+      "acceptance_status": "FAIL (haze_flag=true; Segment 1 SVI LoRA washout); actor_3=144px < 160px target"
+    }
+  ]
+}

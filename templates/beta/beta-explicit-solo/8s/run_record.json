@@ -3,14 +3,14 @@
   "slug": "beta-explicit-solo",
   "duration": 8,
   "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
-  "prompt_id": "27acb9ae-c2fc-4431-b8ad-8ed576d61de4",
-  "seed": 1102,
-  "prompt_text": "Nude young woman sitting calmly on a sofa, steady soft smile at the camera, continuous gentle breathing, minimal natural head sway, hair resting softly, one hand steady on her thigh, consistent soft window light, cinematic, photorealistic, 24fps.",
-  "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, scene cut",
+  "prompt_id": "68ac1ad7-b3b3-4eb1-8835-4429bc19d136",
+  "seed": 1103,
+  "prompt_text": "Nude young woman sitting calmly on a sofa, steady soft smile at the camera, steady locked camera, consistent soft warm window light, minimal head movement, slow natural breathing, one hand resting steady on her thigh, photorealistic, 24fps.",
+  "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, lighting change, color shift, washed out, hazy, fade, scene cut",
   "resolution": "720x1280",
   "fps": 24,
   "start_image": "templates/gate2/start/explicit-start-20261222-052228.png",
-  "wall_s": 300.52,
-  "cost_usd": 0.2246,
-  "output_video": "/workspace/peach-b1/templates/beta/beta-explicit-solo/8s/video.mp4"
+  "wall_s": 324.8,
+  "cost_usd": 0.2427,
+  "output_video": "/workspace/peach-g4b/templates/beta/beta-explicit-solo/8s/video.mp4"
 }

@@ -1,0 +1,165 @@
+{
+  "thresholds": {
+    "template_self_similarity_min": 0.5,
+    "haze_contrast_ratio": 0.6
+  },
+  "yunet_model": ".cache/models/face_detection_yunet_2023mar.onnx",
+  "templates": [
+    {
+      "template_dir": "/workspace/peach-g4b/templates/beta/beta-explicit-solo/8s",
+      "slug": "beta-explicit-solo",
+      "duration": "8s",
+      "frame_count": 193,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120,
+        144,
+        168,
+        192
+      ],
+      "yunet_face_counts": {
+        "0": 1,
+        "24": 1,
+        "48": 1,
+        "72": 1,
+        "96": 1,
+        "120": 1,
+        "144": 1,
+        "168": 1,
+        "192": 2
+      },
+      "luma_mean_clip": 108.36,
+      "contrast_frame0": 46.8,
+      "contrast_median": 16.88,
+      "contrast_cutoff_60pct": 28.08,
+      "contrast_min": 14.9,
+      "contrast_min_frame": 52,
+      "contrast_min_ratio_vs_median": 0.8826,
+      "contrast_min_ratio_vs_frame0": 0.3185,
+      "contrast_min_ratio": 0.3185,
+      "haze_flag": true,
+      "haze_frame_count": 100,
+      "haze_frames_sample": [
+        {
+          "frame": 1,
+          "luma_mean": 105.18,
+          "contrast_std": 20.38
+        },
+        {
+          "frame": 2,
+          "luma_mean": 106.0,
+          "contrast_std": 16.61
+        },
+        {
+          "frame": 3,
+          "luma_mean": 105.57,
+          "contrast_std": 16.2
+        },
+        {
+          "frame": 4,
+          "luma_mean": 105.71,
+          "contrast_std": 15.92
+        },
+        {
+          "frame": 5,
+          "luma_mean": 107.01,
+          "contrast_std": 16.43
+        },
+        {
+          "frame": 6,
+          "luma_mean": 104.34,
+          "contrast_std": 16.9
+        },
+        {
+          "frame": 7,
+          "luma_mean": 103.45,
+          "contrast_std": 17.12
+        },
+        {
+          "frame": 8,
+          "luma_mean": 102.09,
+          "contrast_std": 16.47
+        },
+        {
+          "frame": 9,
+          "luma_mean": 105.02,
+          "contrast_std": 16.8
+        },
+        {
+          "frame": 10,
+          "luma_mean": 104.32,
+          "contrast_std": 16.88
+        }
+      ],
+      "template_self_similarity_min": 0.6582,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 8,
+          "face_size_px": 199,
+          "template_self_similarity_min": 0.6582,
+          "template_self_similarity_mean": 0.7607,
+          "worst_frame": 120,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.757,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.8656,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.8703,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.826,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.8385,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.6582,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.6614,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.6727,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.6962,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": false
+    }
+  ]
+}

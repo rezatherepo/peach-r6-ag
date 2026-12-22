@@ -1,0 +1,16 @@
+{
+  "clip": "beta-duo_8s",
+  "slug": "beta-duo",
+  "duration": 8,
+  "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
+  "prompt_id": "2cfc1450-5832-4ff4-be8a-a8e013953a48",
+  "seed": 2202,
+  "prompt_text": "Two young women sitting steadily side by side on a sofa, steady locked camera, consistent soft warm window light, continuous soft smiles at the camera, gentle blinking, minimal natural head movement, hair resting softly, photorealistic, 24fps.",
+  "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, lighting change, color shift, washed out, hazy, fade, scene cut",
+  "resolution": "720x1280",
+  "fps": 24,
+  "start_image": "templates/gate2/start/duo-start-20261222-051729.png",
+  "wall_s": 294.34,
+  "cost_usd": 0.2199,
+  "output_video": "/workspace/peach-g4b/templates/beta/beta-duo/8s/video.mp4"
+}
