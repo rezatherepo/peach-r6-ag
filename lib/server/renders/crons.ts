@@ -1,0 +1,96 @@
+import { expireLots, reconcile, type SqlExecutor } from '@/lib/server/ledger'
+import { finalizeRenderFailure } from '@/lib/server/renders/orchestrator'
+import { ACTIVE_RENDER_STATUSES } from '@/lib/server/renders/state-machine'
+
+/**
+ * Reaps renders stuck in an active state longer than `timeoutSeconds`.
+ * Marks them `failed` (`timeout`) and refunds held Peaches automatically.
+ */
+export async function runRenderReaper(
+  executor: SqlExecutor,
+  options?: { timeoutSeconds?: number; now?: Date },
+): Promise<{ reaped: number; renderIds: string[] }> {
+  const timeoutSeconds =
+    options?.timeoutSeconds ??
+    Number(process.env.RENDER_TIMEOUT_SECONDS ?? 900)
+  const cutoffIso = new Date((options?.now ?? new Date()).getTime() - timeoutSeconds * 1000).toISOString()
+
+  const placeholders = ACTIVE_RENDER_STATUSES.map((_, i) => `$${i + 2}`).join(', ')
+  const staleRes = await executor.query<{ id: string; status: string; provider_job_id: string | null }>(
+    `select id, status, provider_job_id
+     from public.renders
+     where updated_at < $1::timestamptz
+       and status in (${placeholders})
+     limit 100`,
+    [cutoffIso, ...ACTIVE_RENDER_STATUSES],
+  )
+
+  const renderIds: string[] = []
+  for (const row of staleRes.rows) {
+    await finalizeRenderFailure({
+      executor,
+      renderId: row.id,
+      errorCode: 'timeout',
+      errorMessage: `Render exceeded stage timeout (${timeoutSeconds}s). Peaches returned.`,
+    })
+    renderIds.push(row.id)
+  }
+
+  return { reaped: renderIds.length, renderIds }
+}
+
+/** Hourly cron: expires overdue promotional Peach lots. */
+export async function runLedgerExpire(executor: SqlExecutor, now: Date = new Date()) {
+  return expireLots(executor, now)
+}
+
+/** Daily cron: reconciles every user with ledger or hold activity. */
+export async function runReconcileDaily(executor: SqlExecutor): Promise<{
+  checked: number
+  mismatches: Array<{ userId: string; balance: number; ledgerSum: number; lotSum: number; heldSum: number }>
+  staleHoldsTotal: number
+  ok: boolean
+}> {
+  const usersRes = await executor.query<{ user_id: string }>(
+    `select distinct user_id from (
+       select user_id from public.peach_balances
+       union
+       select user_id from public.peach_ledger
+       union
+       select user_id from public.peach_holds where status = 'held'
+     ) u`,
+  )
+  const mismatches: Array<{ userId: string; balance: number; ledgerSum: number; lotSum: number; heldSum: number }> = []
+  let staleHoldsTotal = 0
+
+  for (const row of usersRes.rows) {
+    const report = await reconcile(executor, row.user_id)
+    staleHoldsTotal += report.staleHolds
+    if (!report.ok) {
+      mismatches.push({
+        userId: row.user_id,
+        balance: report.balance,
+        ledgerSum: report.ledgerSum,
+        lotSum: report.lotSum,
+        heldSum: report.heldSum,
+      })
+      console.warn('[reconcile.daily] MISMATCH:', JSON.stringify(report))
+    }
+    if (report.staleHolds > 0) {
+      console.warn('[reconcile.daily] stale holds (>24h):', row.user_id, report.staleHolds)
+    }
+  }
+
+  return {
+    checked: usersRes.rows.length,
+    mismatches,
+    staleHoldsTotal,
+    ok: mismatches.length === 0,
+  }
+}
+
+/** Consumer stub for `notify.send` (real email/Telegram wiring lands in Phase 10). */
+export async function processNotifySend(payload: Record<string, unknown>): Promise<{ sent: boolean; channel: string }> {
+  console.log('[notify.send] stub delivery:', JSON.stringify(payload))
+  return { sent: true, channel: 'log' }
+}

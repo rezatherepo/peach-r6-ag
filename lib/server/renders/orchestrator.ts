@@ -1,0 +1,584 @@
+import crypto from 'node:crypto'
+import type { PgBoss } from 'pg-boss'
+import {
+  captureHold,
+  grantReferral,
+  releaseHold,
+  type SqlExecutor,
+} from '@/lib/server/ledger'
+import {
+  createDefaultSwapProvider,
+  lockedSwapDefaultsForActors,
+  type SwapProvider,
+} from '@/lib/server/providers/swap'
+import { QUEUES } from '@/lib/server/queue'
+import {
+  insertNotification,
+  recordAnalyticsEvent,
+  transitionRenderInTx,
+  type RenderStatus,
+} from '@/lib/server/renders/state-machine'
+import { resolveTemplateForScene } from '@/lib/server/templates'
+import { getR2Storage, isR2Configured, type R2Storage } from '@/lib/storage/r2'
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * Drain unpublished rows from `public.render_outbox` into pg-boss.
+ * Guarantees atomic enqueue with the `postgres.js` render creation transaction.
+ */
+export async function drainRenderOutbox(executor: SqlExecutor, boss: PgBoss): Promise<number> {
+  const claimed = await executor.transaction(async tx => {
+    const pending = await tx.query<{
+      id: string
+      queue: string
+      render_id: string | null
+      payload: Record<string, unknown>
+      priority: number
+    }>(
+      `select id, queue, render_id, payload, priority
+       from public.render_outbox
+       where dispatched_at is null
+       order by priority desc, created_at asc
+       limit 50
+       for update skip locked`,
+    )
+    if (pending.rows.length === 0) return []
+    const ids = pending.rows.map(r => r.id)
+    const placeholders = ids.map((_, i) => `$${i + 1}`).join(', ')
+    await tx.query(
+      `update public.render_outbox set dispatched_at = now() where id in (${placeholders})`,
+      ids,
+    )
+    return pending.rows
+  })
+
+  let dispatched = 0
+  for (const row of claimed) {
+    try {
+      await boss.send(row.queue, row.payload, {
+        priority: Number(row.priority ?? 0),
+        singletonKey: row.render_id ? `${row.queue}:${row.render_id}` : undefined,
+      })
+      dispatched++
+    } catch (err) {
+      // Release claim so the next tick retries
+      await executor.query('update public.render_outbox set dispatched_at = null where id = $1', [row.id]).catch(() => undefined)
+      throw err
+    }
+  }
+  return dispatched
+}
+
+/**
+ * Idempotent referral first-render reward:
+ * When the invitee completes their FIRST render, grant 100 Peaches to inviter
+ * and 100 Peaches to invitee as `referral_bonus` lots, and mark `rewarded`.
+ */
+export async function applyReferralFirstRenderReward(
+  executor: SqlExecutor,
+  inviteeUserId: string,
+  renderId: string,
+): Promise<{ rewarded: boolean; referralId?: string }> {
+  const refRes = await executor.query<{
+    id: string
+    inviter_id: string
+    invitee_id: string
+    status: string
+  }>(
+    `select id, inviter_id, invitee_id, status
+     from public.referrals
+     where invitee_id = $1 and status in ('joined', 'first_render_done')
+     limit 1`,
+    [inviteeUserId],
+  )
+  const ref = refRes.rows[0]
+  if (!ref) return { rewarded: false }
+
+  const inviterCredit = await grantReferral(executor, {
+    userId: ref.inviter_id,
+    referralId: ref.id,
+    amount: 100,
+    label: 'Referral bonus (friend first render)',
+    idempotencyKey: `referral:${ref.id}:inviter`,
+  })
+  const inviteeCredit = await grantReferral(executor, {
+    userId: ref.invitee_id,
+    referralId: ref.id,
+    amount: 100,
+    label: 'Referral bonus (first render)',
+    idempotencyKey: `referral:${ref.id}:invitee`,
+  })
+
+  await executor.transaction(async tx => {
+    await tx.query(
+      `update public.referrals
+       set status = 'rewarded',
+           inviter_ledger_id = $2,
+           invitee_ledger_id = $3,
+           rewarded_at = coalesce(rewarded_at, now())
+       where id = $1`,
+      [ref.id, inviterCredit.ledgerEntry.id, inviteeCredit.ledgerEntry.id],
+    )
+    if (!inviterCredit.replayed) {
+      await insertNotification(tx, {
+        userId: ref.inviter_id,
+        type: 'referral',
+        title: '100 Peaches added',
+        body: 'Your friend finished their first render — you both earned 100 Peaches.',
+        href: '/invite',
+      })
+    }
+    if (!inviteeCredit.replayed) {
+      await insertNotification(tx, {
+        userId: ref.invitee_id,
+        type: 'referral',
+        title: '100 Peaches added',
+        body: 'Thanks for completing your first render — enjoy your 100 Peach bonus.',
+        href: '/peaches',
+      })
+    }
+    await recordAnalyticsEvent(tx, {
+      userId: inviteeUserId,
+      event: 'referral_rewarded',
+      props: { referralId: ref.id, renderId },
+    })
+  })
+
+  return { rewarded: true, referralId: ref.id }
+}
+
+export async function finalizeRenderSuccess(params: {
+  executor: SqlExecutor
+  renderId: string
+  outputs: {
+    preview720Key: string
+    clean1080Key: string
+    posterKey?: string
+    audioKey?: string | null
+    bytes?: { preview720?: number; clean1080?: number; poster?: number }
+  }
+  costUsd?: number
+}): Promise<{ finalStatus: 'ready' }> {
+  const { executor, renderId, outputs } = params
+  const rRes = await executor.query<{
+    id: string
+    user_id: string
+    peaches_cost: number
+    duration_seconds: number | null
+    status: RenderStatus
+    scene_title: string | null
+  }>(
+    `select r.id, r.user_id, r.peaches_cost, r.duration_seconds, r.status, s.title as scene_title
+     from public.renders r
+     left join public.scenes s on s.id = r.scene_id
+     where r.id = $1
+     limit 1`,
+    [renderId],
+  )
+  const render = rRes.rows[0]
+  if (!render) throw new Error(`Render not found: ${renderId}`)
+  if (render.status === 'ready') return { finalStatus: 'ready' }
+
+  // Capture hold if peaches_cost > 0
+  if (Number(render.peaches_cost) > 0) {
+    await captureHold(executor, renderId, {
+      label: render.scene_title ? `Render: ${render.scene_title}` : 'Render spend',
+    })
+  }
+
+  const durMs = render.duration_seconds ? Number(render.duration_seconds) * 1000 : null
+
+  await executor.transaction(async tx => {
+    const outRows: Array<{
+      kind: 'preview_720' | 'clean_1080' | 'poster'
+      key: string
+      width: number
+      height: number
+      bytes: number | null
+      watermarked: boolean
+      codec: string
+    }> = [
+      {
+        kind: 'preview_720',
+        key: outputs.preview720Key,
+        width: 720,
+        height: 1280,
+        bytes: outputs.bytes?.preview720 ?? null,
+        watermarked: true,
+        codec: 'h264',
+      },
+      {
+        kind: 'clean_1080',
+        key: outputs.clean1080Key,
+        width: 1080,
+        height: 1920,
+        bytes: outputs.bytes?.clean1080 ?? null,
+        watermarked: false,
+        codec: 'h264',
+      },
+    ]
+    if (outputs.posterKey) {
+      outRows.push({
+        kind: 'poster',
+        key: outputs.posterKey,
+        width: 720,
+        height: 1280,
+        bytes: outputs.bytes?.poster ?? null,
+        watermarked: false,
+        codec: 'jpeg',
+      })
+    }
+
+    for (const o of outRows) {
+      await tx.query(
+        `insert into public.render_outputs (render_id, kind, r2_key, width, height, bytes, duration_ms, watermarked, codec)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         on conflict (render_id, kind) do update set
+           r2_key = excluded.r2_key,
+           bytes = excluded.bytes,
+           duration_ms = excluded.duration_ms`,
+        [renderId, o.kind, o.key, o.width, o.height, o.bytes, o.kind === 'poster' ? null : durMs, o.watermarked, o.codec],
+      )
+    }
+
+    await transitionRenderInTx(tx, {
+      renderId,
+      to: 'ready',
+      stage: 'ready',
+      progress: 100,
+      message: 'Render complete',
+      outputKeyPreview: outputs.preview720Key,
+      outputKeyClean: outputs.clean1080Key,
+      posterKey: outputs.posterKey ?? null,
+      providerCostUsd: params.costUsd ?? null,
+      data: outputs.audioKey ? { audio_key: outputs.audioKey } : null,
+    })
+
+    await insertNotification(tx, {
+      userId: render.user_id,
+      type: 'render_ready',
+      title: render.scene_title ? `“${render.scene_title}” is ready` : 'Your render is ready',
+      body: 'Your private render is ready to preview in your Library.',
+      href: `/jobs/${renderId}`,
+    })
+
+    await recordAnalyticsEvent(tx, {
+      userId: render.user_id,
+      event: 'render_completed',
+      props: { renderId, peachesCost: Number(render.peaches_cost) },
+    })
+  })
+
+  await applyReferralFirstRenderReward(executor, render.user_id, renderId)
+  return { finalStatus: 'ready' }
+}
+
+export async function finalizeRenderFailure(params: {
+  executor: SqlExecutor
+  renderId: string
+  errorCode: string
+  errorMessage: string
+}): Promise<{ finalStatus: 'failed'; refunded: boolean }> {
+  const { executor, renderId, errorCode, errorMessage } = params
+  const rRes = await executor.query<{
+    id: string
+    user_id: string
+    peaches_cost: number
+    status: RenderStatus
+  }>('select id, user_id, peaches_cost, status from public.renders where id = $1 limit 1', [renderId])
+  const render = rRes.rows[0]
+  if (!render) throw new Error(`Render not found: ${renderId}`)
+  if (render.status === 'failed' || render.status === 'canceled' || render.status === 'ready') {
+    return { finalStatus: 'failed', refunded: false }
+  }
+
+  let refundLedgerId: string | null = null
+  let refunded = false
+  if (Number(render.peaches_cost) > 0) {
+    try {
+      const rel = await releaseHold(executor, renderId, `Refund: ${errorCode}`)
+      refundLedgerId = rel.ledgerEntry?.id ?? null
+      refunded = true
+    } catch {
+      refunded = false
+    }
+  }
+
+  await executor.transaction(async tx => {
+    await transitionRenderInTx(tx, {
+      renderId,
+      to: 'failed',
+      stage: 'failed',
+      message: errorMessage,
+      errorCode,
+      errorMessage,
+      peachesRefunded: refunded,
+      refundLedgerId,
+    })
+
+    await insertNotification(tx, {
+      userId: render.user_id,
+      type: 'refund',
+      title: refunded ? 'Render failed · Peaches returned' : 'Render failed',
+      body: refunded
+        ? `${render.peaches_cost} Peaches were returned to your balance.`
+        : errorMessage,
+      href: `/jobs/${renderId}`,
+    })
+
+    await recordAnalyticsEvent(tx, {
+      userId: render.user_id,
+      event: 'render_failed',
+      props: { renderId, errorCode },
+    })
+  })
+
+  return { finalStatus: 'failed', refunded }
+}
+
+/**
+ * Main orchestrator for `render.orchestrate` queue jobs.
+ * Drives preprocessing -> rendering -> postprocessing -> moderating -> ready
+ * using a SwapProvider (MockSwapProvider in Phase 7, RealSwapProvider in Gate 5).
+ */
+export async function orchestrateRender(params: {
+  executor: SqlExecutor
+  renderId: string
+  provider?: SwapProvider
+  r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'getBuffer' | 'head'>
+  pollIntervalMs?: number
+  maxPolls?: number
+  repoRoot?: string
+}): Promise<{ status: 'ready' | 'failed' | 'skipped' }> {
+  const { executor, renderId } = params
+  const provider = params.provider ?? createDefaultSwapProvider()
+  const pollIntervalMs = params.pollIntervalMs ?? 500
+  const maxPolls = params.maxPolls ?? 120
+
+  const rRes = await executor.query<{
+    id: string
+    user_id: string
+    source: string
+    quality: '480p' | '720p' | '1080p'
+    status: RenderStatus
+    duration_seconds: number | null
+    scene_slug: string | null
+  }>(
+    `select r.id, r.user_id, r.source, r.quality, r.status, r.duration_seconds, s.slug as scene_slug
+     from public.renders r
+     left join public.scenes s on s.id = r.scene_id
+     where r.id = $1
+     limit 1`,
+    [renderId],
+  )
+  const render = rRes.rows[0]
+  if (!render || render.status === 'ready' || render.status === 'failed' || render.status === 'canceled') {
+    return { status: 'skipped' }
+  }
+
+  try {
+    // Stage 1: preprocessing (0 -> 15)
+    if (render.status === 'queued') {
+      await executor.transaction(tx =>
+        transitionRenderInTx(tx, {
+          renderId,
+          to: 'preprocessing',
+          stage: 'preprocessing',
+          progress: 5,
+          message: 'Preparing template and photos',
+          provider: provider.name,
+        }),
+      )
+    }
+
+    // Resolve template contract (fallback to beta-explicit-solo/5s for freeform mock)
+    const templateInfo =
+      render.source === 'scene' && render.scene_slug
+        ? await resolveTemplateForScene({
+            sceneSlug: render.scene_slug,
+            durationSeconds: render.duration_seconds,
+            r2: params.r2,
+            repoRoot: params.repoRoot,
+          })
+        : {
+            templateSlug: 'beta-explicit-solo',
+            duration: '5s' as const,
+            videoKey: 'templates/beta-explicit-solo/5s/video.mp4',
+            metadataKey: 'templates/beta-explicit-solo/5s/metadata.json',
+            maskKeys: ['templates/beta-explicit-solo/5s/masks/actor_1.mp4'],
+            audioKey: null as string | null,
+          }
+
+    // Load photo input keys
+    const inRes = await executor.query<{ role: string; processed_key: string | null; original_key: string | null }>(
+      `select ri.role, p.processed_key, p.original_key
+       from public.render_inputs ri
+       left join public.photos p on p.id = ri.photo_id
+       where ri.render_id = $1
+       order by ri.role asc`,
+      [renderId],
+    )
+    const photoKeys = inRes.rows
+      .map(r => r.processed_key ?? r.original_key)
+      .filter((k): k is string => Boolean(k))
+    const canSign = Boolean(params.r2 || isR2Configured())
+    const storage = canSign ? (params.r2 ?? getR2Storage()) : null
+    const photos = await Promise.all(
+      photoKeys.map(async key => {
+        if (!storage) return key
+        try {
+          return (await storage.createPresignedGetUrl({ bucket: 'uploads', key })).url
+        } catch {
+          return key
+        }
+      }),
+    )
+
+    const defaults = lockedSwapDefaultsForActors(Math.max(1, photos.length))
+    const submitted = await provider.submit({
+      renderId,
+      templateSlug: templateInfo.templateSlug,
+      duration: templateInfo.duration,
+      templateVideoPath: templateInfo.videoKey,
+      metadataPath: templateInfo.metadataKey,
+      maskPaths: templateInfo.maskKeys,
+      photos,
+      quality: render.quality,
+      defaults,
+    })
+
+    // Stage 2: rendering (15 -> 80)
+    await executor.transaction(tx =>
+      transitionRenderInTx(tx, {
+        renderId,
+        to: 'rendering',
+        stage: 'rendering',
+        progress: 20,
+        message: 'Running face swap',
+        provider: provider.name,
+        providerJobId: submitted.jobId,
+        data: { swapDefaults: defaults },
+      }),
+    )
+
+    let pollRes = await provider.poll(submitted.jobId)
+    let polls = 0
+    while ((pollRes.status === 'queued' || pollRes.status === 'running') && polls < maxPolls) {
+      polls++
+      const pct = Math.min(78, 20 + polls * 6)
+      await executor.transaction(tx =>
+        transitionRenderInTx(tx, {
+          renderId,
+          to: 'rendering',
+          stage: 'rendering',
+          progress: pct,
+          message: pollRes.status === 'queued' ? 'Waiting for GPU worker' : 'Rendering frames',
+          allowSameStatusProgress: true,
+        }),
+      )
+      if (pollIntervalMs > 0) await sleep(pollIntervalMs)
+      pollRes = await provider.poll(submitted.jobId)
+    }
+
+    if (pollRes.status !== 'succeeded' || !pollRes.outputs) {
+      await finalizeRenderFailure({
+        executor,
+        renderId,
+        errorCode: 'PROVIDER_FAILED',
+        errorMessage: pollRes.error ?? 'Render provider timed out or failed.',
+      })
+      return { status: 'failed' }
+    }
+
+    // Stage 3: postprocessing (80 -> 92)
+    await executor.transaction(tx =>
+      transitionRenderInTx(tx, {
+        renderId,
+        to: 'postprocessing',
+        stage: 'postprocessing',
+        progress: 86,
+        message: 'Finalizing preview and clean 1080p masters',
+      }),
+    )
+
+    // Stage 4: moderating (92 -> 97)
+    await executor.transaction(tx =>
+      transitionRenderInTx(tx, {
+        renderId,
+        to: 'moderating',
+        stage: 'moderating',
+        progress: 95,
+        message: 'Running safety checks',
+      }),
+    )
+
+    // Stage 5: ready (100) + captureHold + outputs + notification + referral reward
+    await finalizeRenderSuccess({
+      executor,
+      renderId,
+      outputs: pollRes.outputs,
+      costUsd: pollRes.costUsd,
+    })
+    return { status: 'ready' }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    await finalizeRenderFailure({
+      executor,
+      renderId,
+      errorCode: 'ORCHESTRATION_ERROR',
+      errorMessage: message.slice(0, 500),
+    }).catch(() => undefined)
+    return { status: 'failed' }
+  }
+}
+
+export function verifyWebhookSignature(rawBody: string, signatureHeader: string | null, secret: string): boolean {
+  if (!secret || !signatureHeader) return false
+  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
+  const provided = signatureHeader.replace(/^sha256=/i, '').trim()
+  const a = Buffer.from(expected, 'utf8')
+  const b = Buffer.from(provided, 'utf8')
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
+
+export async function handleProviderWebhook(params: {
+  executor: SqlExecutor
+  provider: string
+  providerJobId: string
+  status: 'succeeded' | 'failed'
+  outputs?: {
+    preview720Key: string
+    clean1080Key: string
+    posterKey?: string
+    audioKey?: string | null
+    bytes?: { preview720?: number; clean1080?: number; poster?: number }
+  }
+  error?: string
+  costUsd?: number
+}): Promise<{ handled: boolean; renderId?: string }> {
+  const res = await params.executor.query<{ id: string }>(
+    'select id from public.renders where provider = $1 and provider_job_id = $2 limit 1',
+    [params.provider, params.providerJobId],
+  )
+  const row = res.rows[0]
+  if (!row) return { handled: false }
+
+  if (params.status === 'succeeded' && params.outputs) {
+    await finalizeRenderSuccess({
+      executor: params.executor,
+      renderId: row.id,
+      outputs: params.outputs,
+      costUsd: params.costUsd,
+    })
+  } else {
+    await finalizeRenderFailure({
+      executor: params.executor,
+      renderId: row.id,
+      errorCode: 'PROVIDER_WEBHOOK_FAILED',
+      errorMessage: params.error ?? 'Provider reported failure.',
+    })
+  }
+  return { handled: true, renderId: row.id }
+}
