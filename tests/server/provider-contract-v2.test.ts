@@ -51,7 +51,7 @@ describe('Provider contract v2 & timeout safety', () => {
     await db.exec(sql0003)
     await db.exec(buildCatalogSeedSql())
     executor = createPgliteExecutor(db)
-  })
+  }, 30_000)
 
   afterAll(async () => {
     await db.close()

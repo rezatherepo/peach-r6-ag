@@ -21,7 +21,7 @@ vi.mock('server-only', () => ({}))
 import { buildCatalogSeedSql } from '@/lib/db/seed'
 import { createPgliteExecutor, grantPurchase, reconcile, type SqlExecutor } from '@/lib/server/ledger'
 import { MockSwapProvider, type SwapProvider } from '@/lib/server/providers/swap'
-import { createRenderJob, RenderApiError } from '@/lib/server/renders/create'
+import { createRenderJob } from '@/lib/server/renders/create'
 import { runLedgerExpire, runReconcileDaily, runRenderReaper } from '@/lib/server/renders/crons'
 import {
   applyReferralFirstRenderReward,
@@ -123,7 +123,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.exec(sql0003)
     await db.exec(buildCatalogSeedSql())
     executor = createPgliteExecutor(db)
-  })
+  }, 30_000)
 
   afterAll(async () => {
     await db.close()
