@@ -56,6 +56,9 @@ it('binds worker frames to ordered references and uses independent weighted scor
     { decision: 'approved', scores: { character: 100, motion: 80, temporal: 100, scene: 100, lighting: 100 } },
   ] })
   const review = configuredReview({ query }, 'render', JSON.stringify(limits))
+  const rejected = await review.inspect('file', ['a'], [[{ ...good, arcfaceCosine: 0.1 }]], 'job')
+  expect(rejectReason(rejected, limits, ['a'], 1)).toBe('identity')
+  expect(query).not.toHaveBeenCalled()
   await expect(review.inspect('file', ['a'], [[good]], 'job')).rejects.toThrow('review')
   const report = await review.inspect('file', ['b'], [[good]], 'job')
   expect(query.mock.calls[1][1]).toEqual(['render', 'file', 'job'])

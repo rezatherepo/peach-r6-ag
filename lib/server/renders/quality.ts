@@ -58,6 +58,9 @@ export function configuredReview(db: SqlQueryClient, renderId: string, calibrati
     async inspect(key, references, input, jobId) {
       const slots = measurements.parse(input).map((samples, i) =>
         samples.map(sample => ({ ...sample, referenceId: references[i] })))
+      // A failed mandatory check cannot be rescued by the independent grade.
+      const ungraded = { slots, score: 0 }
+      if (rejectReason(ungraded, limits, references, slots[0]?.length ?? 0) !== 'score') return ungraded
       const deadline = Date.now() + waitMs
       const read = () => db.query<{ decision: string; scores: unknown }>(
         `select decision, scores from public.moderation_reviews
