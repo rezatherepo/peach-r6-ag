@@ -275,11 +275,17 @@ def run_batch(
         else:
             if len(items) < 2:
                 raise RuntimeError(f"[{slug}/8s] expected 2 SVI segments, got {len(items)}")
+            seg1_item = next((it for it in items if "_seg1" in str(it.get("filename", ""))), None)
+            seg2_item = next((it for it in items if "_seg2" in str(it.get("filename", ""))), None)
+            if seg1_item is None or seg2_item is None:
+                # Fallback to deterministic filename sort if custom prefix omitted _seg1/_seg2
+                items_sorted = sorted(items, key=lambda it: str(it.get("filename", "")))
+                seg1_item, seg2_item = items_sorted[0], items_sorted[1]
             seg1 = clip_dir / "_seg1.mp4"
             seg2 = clip_dir / "_seg2.mp4"
             try:
-                _download_output(base_url, items[0], seg1)
-                _download_output(base_url, items[1], seg2)
+                _download_output(base_url, seg1_item, seg1)
+                _download_output(base_url, seg2_item, seg2)
                 _concat_svi_segments(seg1, seg2, out_mp4, target_frames=int(clip.get("frames", 193)))
             finally:
                 seg1.unlink(missing_ok=True)
