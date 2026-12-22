@@ -1,0 +1,537 @@
+{
+  "thresholds": {
+    "template_self_similarity_min": 0.5,
+    "haze_contrast_ratio": 0.6
+  },
+  "yunet_model": ".cache\\models\\face_detection_yunet_2023mar.onnx",
+  "templates": [
+    {
+      "template_dir": "templates/beta/beta-explicit-solo/5s",
+      "slug": "beta-explicit-solo",
+      "duration": "5s",
+      "frame_count": 121,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120
+      ],
+      "yunet_face_counts": {
+        "0": 1,
+        "24": 2,
+        "48": 1,
+        "72": 2,
+        "96": 2,
+        "120": 1
+      },
+      "luma_mean_clip": 106.35,
+      "contrast_median": 55.18,
+      "contrast_cutoff_60pct": 33.67,
+      "contrast_min": 53.66,
+      "contrast_min_frame": 52,
+      "contrast_min_ratio": 0.9563,
+      "haze_flag": false,
+      "haze_frame_count": 0,
+      "haze_frames_sample": [],
+      "template_self_similarity_min": 0.8957,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 56,
+          "face_size_px": 197,
+          "template_self_similarity_min": 0.8957,
+          "template_self_similarity_mean": 0.9418,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.8957,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.9396,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.9815,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.9669,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.9377,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.9294,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": true,
+      "contrast_frame0": 56.11,
+      "contrast_min_ratio_vs_median": 0.9725,
+      "contrast_min_ratio_vs_frame0": 0.9563
+    },
+    {
+      "template_dir": "templates/beta/beta-duo/5s",
+      "slug": "beta-duo",
+      "duration": "5s",
+      "frame_count": 121,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120
+      ],
+      "yunet_face_counts": {
+        "0": 2,
+        "24": 2,
+        "48": 2,
+        "72": 2,
+        "96": 2,
+        "120": 2
+      },
+      "luma_mean_clip": 131.05,
+      "contrast_median": 72.89,
+      "contrast_cutoff_60pct": 44.13,
+      "contrast_min": 70.47,
+      "contrast_min_frame": 116,
+      "contrast_min_ratio": 0.9581,
+      "haze_flag": false,
+      "haze_frame_count": 0,
+      "haze_frames_sample": [],
+      "template_self_similarity_min": 0.5576,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 40,
+          "face_size_px": 195,
+          "template_self_similarity_min": 0.5576,
+          "template_self_similarity_mean": 0.7954,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.5576,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.8804,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.9234,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.8997,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.8927,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.6183,
+              "face_missing": false
+            }
+          ]
+        },
+        {
+          "actor_id": "actor_2",
+          "ref_frame": 56,
+          "face_size_px": 190,
+          "template_self_similarity_min": 0.6014,
+          "template_self_similarity_mean": 0.8013,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.6014,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.8113,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.922,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.9326,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.8771,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.6631,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": true,
+      "contrast_frame0": 73.55,
+      "contrast_min_ratio_vs_median": 0.9669,
+      "contrast_min_ratio_vs_frame0": 0.9581
+    },
+    {
+      "template_dir": "templates/beta/beta-trio/5s",
+      "slug": "beta-trio",
+      "duration": "5s",
+      "frame_count": 121,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120
+      ],
+      "yunet_face_counts": {
+        "0": 3,
+        "24": 3,
+        "48": 3,
+        "72": 3,
+        "96": 3,
+        "120": 2
+      },
+      "luma_mean_clip": 130.79,
+      "contrast_median": 75.05,
+      "contrast_cutoff_60pct": 45.09,
+      "contrast_min": 72.09,
+      "contrast_min_frame": 1,
+      "contrast_min_ratio": 0.9593,
+      "haze_flag": false,
+      "haze_frame_count": 0,
+      "haze_frames_sample": [],
+      "template_self_similarity_min": 0.5697,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 112,
+          "face_size_px": 172,
+          "template_self_similarity_min": 0.6442,
+          "template_self_similarity_mean": 0.8549,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.6442,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.9177,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.908,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.9405,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.9304,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.7884,
+              "face_missing": false
+            }
+          ]
+        },
+        {
+          "actor_id": "actor_2",
+          "ref_frame": 84,
+          "face_size_px": 158,
+          "template_self_similarity_min": 0.5697,
+          "template_self_similarity_mean": 0.8209,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.5697,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.9325,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.931,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.9399,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.9241,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.6282,
+              "face_missing": false
+            }
+          ]
+        },
+        {
+          "actor_id": "actor_3",
+          "ref_frame": 112,
+          "face_size_px": 166,
+          "template_self_similarity_min": 0.6977,
+          "template_self_similarity_mean": 0.8476,
+          "worst_frame": 0,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 0.6977,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.8778,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.8987,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.9154,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.9192,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.777,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": true,
+      "contrast_frame0": 75.14,
+      "contrast_min_ratio_vs_median": 0.9606,
+      "contrast_min_ratio_vs_frame0": 0.9593
+    },
+    {
+      "template_dir": "templates/beta/beta-explicit-solo/8s",
+      "slug": "beta-explicit-solo",
+      "duration": "8s",
+      "frame_count": 193,
+      "sample_every": 24,
+      "sample_indices": [
+        0,
+        24,
+        48,
+        72,
+        96,
+        120,
+        144,
+        168,
+        192
+      ],
+      "yunet_face_counts": {
+        "0": 1,
+        "24": 1,
+        "48": 1,
+        "72": 1,
+        "96": 1,
+        "120": 1,
+        "144": 1,
+        "168": 1,
+        "192": 1
+      },
+      "luma_mean_clip": 104.59,
+      "contrast_median": 18.96,
+      "contrast_cutoff_60pct": 31.04,
+      "contrast_min": 16.11,
+      "contrast_min_frame": 4,
+      "contrast_min_ratio": 0.3114,
+      "haze_flag": true,
+      "haze_frame_count": 104,
+      "haze_frames_sample": [
+        {
+          "frame": 1,
+          "luma_mean": 103.15,
+          "contrast_std": 23.53
+        },
+        {
+          "frame": 2,
+          "luma_mean": 103.23,
+          "contrast_std": 17.74
+        },
+        {
+          "frame": 3,
+          "luma_mean": 102.27,
+          "contrast_std": 16.47
+        },
+        {
+          "frame": 4,
+          "luma_mean": 102.29,
+          "contrast_std": 16.11
+        },
+        {
+          "frame": 5,
+          "luma_mean": 103.24,
+          "contrast_std": 17.26
+        },
+        {
+          "frame": 6,
+          "luma_mean": 100.32,
+          "contrast_std": 17.93
+        },
+        {
+          "frame": 7,
+          "luma_mean": 99.36,
+          "contrast_std": 17.93
+        },
+        {
+          "frame": 8,
+          "luma_mean": 98.66,
+          "contrast_std": 17.78
+        },
+        {
+          "frame": 9,
+          "luma_mean": 100.76,
+          "contrast_std": 18.32
+        },
+        {
+          "frame": 10,
+          "luma_mean": 99.86,
+          "contrast_std": 18.55
+        }
+      ],
+      "template_self_similarity_min": 0.7627,
+      "actors": [
+        {
+          "actor_id": "actor_1",
+          "ref_frame": 0,
+          "face_size_px": 197,
+          "template_self_similarity_min": 0.7627,
+          "template_self_similarity_mean": 0.838,
+          "worst_frame": 48,
+          "samples": [
+            {
+              "frame": 0,
+              "cosine": 1.0,
+              "face_missing": false
+            },
+            {
+              "frame": 24,
+              "cosine": 0.7704,
+              "face_missing": false
+            },
+            {
+              "frame": 48,
+              "cosine": 0.7627,
+              "face_missing": false
+            },
+            {
+              "frame": 72,
+              "cosine": 0.7769,
+              "face_missing": false
+            },
+            {
+              "frame": 96,
+              "cosine": 0.8029,
+              "face_missing": false
+            },
+            {
+              "frame": 120,
+              "cosine": 0.8719,
+              "face_missing": false
+            },
+            {
+              "frame": 144,
+              "cosine": 0.8554,
+              "face_missing": false
+            },
+            {
+              "frame": 168,
+              "cosine": 0.8445,
+              "face_missing": false
+            },
+            {
+              "frame": 192,
+              "cosine": 0.8574,
+              "face_missing": false
+            }
+          ]
+        }
+      ],
+      "thresholds": {
+        "template_self_similarity_min": 0.5,
+        "haze_contrast_ratio": 0.6
+      },
+      "self_similarity_pass": true,
+      "pass": false,
+      "contrast_frame0": 51.74,
+      "contrast_min_ratio_vs_median": 0.8498,
+      "contrast_min_ratio_vs_frame0": 0.3114
+    }
+  ]
+}

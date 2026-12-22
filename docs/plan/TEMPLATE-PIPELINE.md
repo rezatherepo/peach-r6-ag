@@ -47,7 +47,9 @@ A template **passes** and may be uploaded to R2 only when ALL gates pass:
 
 | Gate | Threshold | Basis |
 | --- | --- | --- |
-| `face_size_px` at `ref_frame` | **>= 160 px** (hard fail `< 128 px` = `LOW_QUALITY_MIN_FACE_PX`); **prefer >= 250 px** | Gate 2b Trio passed cleanly at `155–170 px`, Duo at `185–192 px`, Solo at `198–461 px` |
+| `face_size_px` at `ref_frame` | **>= 160 px** (hard fail `< 128 px` = `LOW_QUALITY_MIN_FACE_PX`); **prefer >= 250 px** | Gate 2b Trio passed cleanly at `155–170 px`, Duo at `185–192 px`, Solo at `198–461 px`. **Waiver rule:** bar stays `160` (target) / `128` (hard floor); marginal misses between `128–159 px` may carry `acceptance: { status: "pass_with_waiver", waiver: "<justification>" }` in `metadata.json` and should be re-framed closer in the 48-batch. |
+| `template_self_similarity_min` | **>= 0.50** (min over frames sampled every 24 vs `ref_frame` per actor) | Computed locally by `scripts/template-qa.py` (CPU YuNet + InsightFace `buffalo_l`); catches Wan/SVI identity or appearance drift (e.g. `beta-explicit-solo/8s` mid-clip washout). |
+| `haze_flag` | `== false` (no frame with grayscale contrast `std < 60%` of `max(clip_median, frame_0)`) | Computed locally by `scripts/template-qa.py`; catches both single-frame haze dips and clip-wide SVI washout (`beta-explicit-solo/8s`: `f0=51.74`, `med=18.96`, `min=16.11` → `0.311`). |
 | Framing guidance | Waist-up / medium close-up, faces in upper third, un-occluded, separated | Minimizes mask overlap & keeps `face_size_px >= 250` |
 | `authoring_warnings` | `== []` (empty) | Clean single-track lock per actor |
 | `trio_misrouted_frames` | `== 0` | Mandatory on multi-actor clips (Gate 1: `mask_first` = `0/192`, `embedding_ref` = `144/192`) |

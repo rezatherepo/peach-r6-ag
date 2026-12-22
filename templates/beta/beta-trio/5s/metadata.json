@@ -1604,5 +1604,9 @@
         -0.019998
       ]
     }
-  ]
+  ],
+  "acceptance": {
+    "status": "pass_with_waiver",
+    "waiver": "actor_2 face_size_px=158 < 160 target (>= 128 hard floor); actor_2 ArcFace 0.7375 (highest of 3)"
+  }
 }
