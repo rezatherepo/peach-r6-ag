@@ -13,7 +13,7 @@ export const CAPABILITIES = [
 export type Capability = (typeof CAPABILITIES)[number]
 export const capabilitySchema = z.enum(CAPABILITIES)
 
-export const PROVIDER_IDS = ['runpod', 'spicyapi', 'mock'] as const
+export const PROVIDER_IDS = ['runpod', 'spicyapi', 'sogni', 'wiro', 'mock'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 export const providerIdSchema = z.enum(PROVIDER_IDS)
 
@@ -171,3 +171,16 @@ export interface ProviderAdapter {
   parseWebhook(request: { headers: Record<string, string | undefined>; body: unknown }): WebhookEvent
   estimateCostUsd(input: WorkerInput): number
 }
+export type HostedRequest = {
+  renderId: string
+  task: 'still' | 'video'
+  shot: number
+  take: 0 | 1 | 2
+  seconds: number
+  loras: string[]
+  assetKey: string
+}
+export type HostedResult =
+  | { status: 'success'; rawAsset: string; costUsd: number }
+  | { status: 'refused'; costUsd: 0 }
+  | { status: 'failed'; costUsd: number }

@@ -1,0 +1,19 @@
+import { expect, it, vi } from 'vitest'
+import { candidates, planShots, routeHosted, type Transport } from '@/lib/providers/hybrid'
+import type { HostedRequest } from '@/lib/providers/types'
+
+const req: HostedRequest = { renderId: 'r', task: 'video', shot: 0, seconds: 4, take: 0, loras: [], assetKey: 'frame' }
+const routes = candidates.map(e => ({ ...e, verified: true, content_label: 'uncensored' as const }))
+it('requires approval, rejects unverified endpoints and orders fallback without duplicate submissions', async () => {
+  expect(() => planShots(8, '')).toThrow()
+  expect(planShots(8, 'frame').map(s => s.seconds)).toEqual([4, 4])
+  const send = vi.fn<Transport>(async e => e.tier === 'premium'
+    ? { status: 'success', rawAsset: 'raw', costUsd: 1 } : { status: 'refused', costUsd: 0 })
+  const adapters = { sogni: send, spicyapi: send, wiro: send }
+  await expect(routeHosted(req, candidates, adapters)).rejects.toThrow()
+  await routeHosted(req, [routes[1], routes[4], routes[0], routes[0], { ...routes[2], content_label: 'softened' }], adapters)
+  expect(send.mock.calls.map(c => c[0].tier)).toEqual(['quality', 'value', 'premium'])
+  send.mockClear().mockRejectedValueOnce(Error('timeout'))
+  await expect(routeHosted(req, routes, adapters)).rejects.toThrow('timeout')
+  expect(send).toHaveBeenCalledTimes(1)
+})
