@@ -1,0 +1,83 @@
+{
+  "gpu_hourly_usd": 1.69,
+  "clips": [
+    {
+      "slug": "beta-explicit-solo",
+      "duration": 5,
+      "frames": 121,
+      "width": 720,
+      "height": 1280,
+      "seed": 1101,
+      "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+      "start_image": "templates/gate2/start/explicit-start-20261222-052228.png",
+      "prompt": "Nude young woman sitting on a sofa, smiling at the camera, subtle natural movements, gentle breathing, hair moving slightly, one hand resting on her thigh, soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated"
+    },
+    {
+      "slug": "beta-duo",
+      "duration": 5,
+      "frames": 121,
+      "width": 720,
+      "height": 1280,
+      "seed": 2201,
+      "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+      "start_image": "templates/gate2/start/duo-start-20261222-051729.png",
+      "prompt": "Two young women sitting side by side on a sofa, smiling at the camera, subtle head movements, hair moving gently, natural blinking, soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated"
+    },
+    {
+      "slug": "beta-trio",
+      "duration": 5,
+      "frames": 121,
+      "width": 720,
+      "height": 1280,
+      "seed": 3301,
+      "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+      "start_image": "templates/gate2/start/trio-start-20261222-051809.png",
+      "prompt": "Three young women sitting side by side on a sofa, all looking at the camera, smiling, subtle natural movements, hair moving gently, soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated"
+    },
+    {
+      "slug": "beta-explicit-solo",
+      "duration": 8,
+      "frames": 193,
+      "segment_length": 101,
+      "motion_latent_count": 1,
+      "width": 720,
+      "height": 1280,
+      "seed": 1102,
+      "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
+      "start_image": "templates/gate2/start/explicit-start-20261222-052228.png",
+      "prompt": "Nude young woman sitting calmly on a sofa, steady soft smile at the camera, continuous gentle breathing, minimal natural head sway, hair resting softly, one hand steady on her thigh, consistent soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, scene cut"
+    },
+    {
+      "slug": "beta-duo",
+      "duration": 8,
+      "frames": 193,
+      "segment_length": 101,
+      "motion_latent_count": 1,
+      "width": 720,
+      "height": 1280,
+      "seed": 2202,
+      "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
+      "start_image": "templates/gate2/start/duo-start-20261222-051729.png",
+      "prompt": "Two young women sitting steadily side by side on a sofa, continuous soft smiles at the camera, gentle blinking, minimal natural head sway, hair moving softly, consistent soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, scene cut"
+    },
+    {
+      "slug": "beta-trio",
+      "duration": 8,
+      "frames": 193,
+      "segment_length": 101,
+      "motion_latent_count": 1,
+      "width": 720,
+      "height": 1280,
+      "seed": 3302,
+      "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
+      "start_image": "templates/gate2/start/trio-start-20261222-051809.png",
+      "prompt": "Three young women sitting steadily side by side on a sofa, continuous soft smiles looking at the camera, gentle blinking, minimal natural posture sway, hair moving softly, consistent soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, scene cut"
+    }
+  ]
+}
