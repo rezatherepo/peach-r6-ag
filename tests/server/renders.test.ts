@@ -1,0 +1,416 @@
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
+
+import { buildCatalogSeedSql } from '@/lib/db/seed'
+import { createPgliteExecutor, grantPurchase, reconcile, type SqlExecutor } from '@/lib/server/ledger'
+import { MockSwapProvider, type SwapProvider } from '@/lib/server/providers/swap'
+import { createRenderJob, RenderApiError } from '@/lib/server/renders/create'
+import { runLedgerExpire, runReconcileDaily, runRenderReaper } from '@/lib/server/renders/crons'
+import {
+  applyReferralFirstRenderReward,
+  finalizeRenderFailure,
+  orchestrateRender,
+  verifyWebhookSignature,
+} from '@/lib/server/renders/orchestrator'
+import {
+  deleteOrCancelRender,
+  getRenderDetail,
+  listRenders,
+  retryRender,
+  unlockRenderClean,
+} from '@/lib/server/renders/queries'
+import {
+  canTransition,
+  clampProgressForStage,
+  InvalidRenderTransitionError,
+  transitionRender,
+} from '@/lib/server/renders/state-machine'
+import { resolveTemplateForScene, TemplateUnavailableError } from '@/lib/server/templates'
+import crypto from 'node:crypto'
+
+const SUPABASE_STUBS = `
+  create schema if not exists auth;
+  create table auth.users (
+    id uuid primary key default gen_random_uuid(),
+    email text,
+    raw_user_meta_data jsonb not null default '{}'::jsonb
+  );
+  create or replace function auth.uid()
+  returns uuid language sql stable as $$
+    select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+  $$;
+  create role anon;
+  create role authenticated;
+  create role service_role;
+`
+
+const sql0001 = readFileSync(fileURLToPath(new URL('../../supabase/migrations/0001_init.sql', import.meta.url)), 'utf8')
+const sql0002 = readFileSync(fileURLToPath(new URL('../../supabase/migrations/0002_phase4_and_trio_inputs.sql', import.meta.url)), 'utf8')
+const sql0003 = readFileSync(fileURLToPath(new URL('../../supabase/migrations/0003_phase7_renders_templates_realtime.sql', import.meta.url)), 'utf8')
+
+async function makeUser(db: PGlite, plan = 'starter'): Promise<string> {
+  const id = randomUUID()
+  await db.query(`insert into auth.users (id, email) values ($1, $2)`, [id, `${id}@example.test`])
+  await db.query(`update public.profiles set plan = $2 where id = $1`, [id, plan])
+  return id
+}
+
+async function makeReadyPhoto(
+  db: PGlite,
+  userId: string,
+  overrides: Partial<{
+    status: string
+    faceCount: number | null
+    consent: boolean
+    qualityScore: number
+    faceBox: { x: number; y: number; w: number; h: number } | null
+    rejectReason: string | null
+  }> = {},
+): Promise<string> {
+  const id = randomUUID()
+  const status = overrides.status ?? 'ready'
+  const faceCount = overrides.faceCount === undefined ? 1 : overrides.faceCount
+  const consent = overrides.consent ?? true
+  const qualityScore = overrides.qualityScore ?? 0.9
+  const faceBox = overrides.faceBox === undefined ? { x: 100, y: 100, w: 220, h: 260 } : overrides.faceBox
+  await db.query(
+    `insert into public.photos (
+       id, user_id, label, original_key, processed_key, status, face_count,
+       quality_score, face_box, reject_reason, consent_confirmed_at
+     ) values ($1, $2, 'test', $3, $4, $5, $6, $7, ($8::text)::jsonb, $9, $10)`,
+    [
+      id,
+      userId,
+      `uploads/${userId}/${id}/original.jpg`,
+      `uploads/${userId}/${id}/processed.webp`,
+      status,
+      faceCount,
+      qualityScore,
+      faceBox ? JSON.stringify(faceBox) : null,
+      overrides.rejectReason ?? null,
+      consent ? new Date().toISOString() : null,
+    ],
+  )
+  return id
+}
+
+describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
+  let db: PGlite
+  let executor: SqlExecutor
+
+  beforeAll(async () => {
+    db = new PGlite()
+    await db.exec(SUPABASE_STUBS)
+    await db.exec(sql0001)
+    await db.exec(sql0002)
+    await db.exec(sql0003)
+    await db.exec(buildCatalogSeedSql())
+    executor = createPgliteExecutor(db)
+  })
+
+  afterAll(async () => {
+    await db.close()
+  })
+
+  it('enforces state-machine transitions and stage progress weights', () => {
+    expect(canTransition('queued', 'preprocessing')).toBe(true)
+    expect(canTransition('preprocessing', 'rendering')).toBe(true)
+    expect(canTransition('rendering', 'postprocessing')).toBe(true)
+    expect(canTransition('postprocessing', 'moderating')).toBe(true)
+    expect(canTransition('moderating', 'ready')).toBe(true)
+    expect(canTransition('blocked', 'ready')).toBe(true) // non-terminal
+    expect(canTransition('ready', 'queued')).toBe(false) // terminal
+    expect(canTransition('failed', 'rendering')).toBe(false) // terminal
+    expect(canTransition('canceled', 'queued')).toBe(false) // terminal
+    expect(canTransition('queued', 'ready')).toBe(false) // skipped stages
+    expect(clampProgressForStage('rendering', 5)).toBe(15)
+    expect(clampProgressForStage('rendering', 95)).toBe(80)
+    expect(clampProgressForStage('ready', 42)).toBe(100)
+  })
+
+  it('resolves mapped beta templates and throws 409 TEMPLATE_UNAVAILABLE for unmapped scenes/durations', async () => {
+    const solo5 = await resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 5 })
+    expect(solo5.templateSlug).toBe('beta-explicit-solo')
+    expect(solo5.duration).toBe('5s')
+    expect(solo5.metadata.actor_count).toBe(1)
+    expect(solo5.maskKeys).toEqual(['templates/beta-explicit-solo/5s/masks/actor_1.mp4'])
+
+    const solo8 = await resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 8 })
+    expect(solo8.duration).toBe('8s')
+
+    const trio = await resolveTemplateForScene({ sceneSlug: 'holiday-at-home', durationSeconds: 5 })
+    expect(trio.templateSlug).toBe('beta-trio')
+    expect(trio.metadata.actor_count).toBe(3)
+    expect(trio.maskKeys).toHaveLength(3)
+
+    await expect(
+      resolveTemplateForScene({ sceneSlug: 'last-light', durationSeconds: 5 }),
+    ).rejects.toBeInstanceOf(TemplateUnavailableError)
+
+    await expect(
+      resolveTemplateForScene({ sceneSlug: 'somewhere-together', durationSeconds: 8 }),
+    ).rejects.toBeInstanceOf(TemplateUnavailableError)
+  })
+
+  it('validates photo rules, consent, template availability, plan locks, and insufficient Peaches', async () => {
+    const u = await makeUser(db, 'starter')
+    const pGood = await makeReadyPhoto(db, u)
+    const pNoConsent = await makeReadyPhoto(db, u, { consent: false })
+    const pMultiFace = await makeReadyPhoto(db, u, { faceCount: 2 })
+    const pSmallFace = await makeReadyPhoto(db, u, { faceBox: { x: 0, y: 0, w: 96, h: 96 } })
+
+    // Unmapped scene -> 409 TEMPLATE_UNAVAILABLE
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'scene', sceneSlug: 'last-light', quality: '720p', photoIds: [pGood], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
+
+    // Wrong slot count for duo -> 422
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'scene', sceneSlug: 'somewhere-together', quality: '720p', photoIds: [pGood], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'SLOT_COUNT_MISMATCH' })
+
+    // Missing consent -> 422
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', photoIds: [pNoConsent], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'CONSENT_REQUIRED' })
+
+    // Multiple faces -> 422 MULTIPLE_FACES (validateSwapPhotos wired)
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', photoIds: [pMultiFace], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'MULTIPLE_FACES' })
+
+    // Face < 128px -> 422 LOW_QUALITY
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', photoIds: [pSmallFace], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'LOW_QUALITY' })
+
+    // Starter 1080p freeform -> 402 PLAN_LOCKED
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'freeform', quality: '1080p', durationSeconds: 8, prompt: 'test prompt', photoIds: [], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 402, code: 'PLAN_LOCKED' })
+
+    // Ref video > 5s -> 422
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'freeform', quality: '720p', durationSeconds: 8, prompt: 'test prompt', referenceVideoDurationSeconds: 6, photoIds: [], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'REF_VIDEO_TOO_LONG' })
+  })
+
+  it('handles free-trial single-use, idempotent double POST, concurrency cap 429, cancel refund, and orchestrator lifecycle', async () => {
+    const u = await makeUser(db, 'starter')
+    const other = await makeUser(db, 'starter')
+    const photo = await makeReadyPhoto(db, u)
+    await grantPurchase(executor, {
+      userId: u,
+      amount: 1000,
+      label: 'Test pack',
+      providerPaymentId: `pay-${randomUUID()}`,
+    })
+
+    // 1. Free trial: first is_try_free (soft-focus) 720p render costs 0
+    const trialKey = `idem-${randomUUID()}`
+    const r1 = await createRenderJob({
+      executor,
+      userId: u,
+      input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: trialKey },
+    })
+    expect(r1.peachesCost).toBe(0)
+    expect(r1.freeTrialUsedNow).toBe(true)
+    expect(r1.replayed).toBe(false)
+
+    // 2. Idempotent double POST returns same renderId without creating a second render
+    const r1Replay = await createRenderJob({
+      executor,
+      userId: u,
+      input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: trialKey },
+    })
+    expect(r1Replay.renderId).toBe(r1.renderId)
+    expect(r1Replay.replayed).toBe(true)
+
+    // 3. Concurrency cap: Starter allows 1 active render -> 429
+    await expect(
+      createRenderJob({
+        executor,
+        userId: u,
+        input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: `idem-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 429, code: 'TOO_MANY_ACTIVE_RENDERS' })
+
+    // 4. Cross-user isolation on GET
+    await expect(getRenderDetail({ executor, userId: other, renderId: r1.renderId })).rejects.toMatchObject({ status: 403 })
+
+    // 5. Invalid transition throws
+    await expect(transitionRender(executor, { renderId: r1.renderId, to: 'ready' })).rejects.toBeInstanceOf(InvalidRenderTransitionError)
+
+    // 6. Complete r1 via MockSwapProvider (skipR2 in unit test)
+    const mock = new MockSwapProvider({ durationMs: 0, skipR2: true })
+    const res1 = await orchestrateRender({ executor, renderId: r1.renderId, provider: mock, pollIntervalMs: 0 })
+    expect(res1.status).toBe('ready')
+
+    // 7. Second soft-focus render now costs normal (200 Peaches)
+    const r2 = await createRenderJob({
+      executor,
+      userId: u,
+      input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: `idem-${randomUUID()}` },
+    })
+    expect(r2.peachesCost).toBe(200)
+    expect(r2.balanceAfter).toBe(800)
+
+    // 8. Cancel while queued restores balance
+    const cancelled = await deleteOrCancelRender({ executor, userId: u, renderId: r2.renderId })
+    expect(cancelled.action).toBe('canceled')
+    expect((await reconcile(executor, u)).balance).toBe(1000)
+    expect((await reconcile(executor, u)).ok).toBe(true)
+
+    // 9. List renders works
+    const list = await listRenders({ executor, userId: u, status: 'all' })
+    expect(list.total).toBe(2)
+
+    // 10. Unlock r1 clean 1080p -> spends clean_unlock_cost (200), second unlock -> 409
+    const unlocked = await unlockRenderClean({ executor, userId: u, renderId: r1.renderId })
+    expect(unlocked.unlocked).toBe(true)
+    expect(unlocked.peachesSpent).toBe(200)
+    expect(unlocked.balanceAfter).toBe(800)
+    await expect(unlockRenderClean({ executor, userId: u, renderId: r1.renderId })).rejects.toMatchObject({ status: 409, code: 'ALREADY_UNLOCKED' })
+
+    // 11. Insufficient funds -> 402
+    const poor = await makeUser(db, 'starter')
+    const poorPhoto = await makeReadyPhoto(db, poor)
+    await db.query('update public.profiles set free_trial_used = true where id = $1', [poor])
+    await expect(
+      createRenderJob({
+        executor,
+        userId: poor,
+        input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [poorPhoto], emailMeWhenReady: true, idempotencyKey: `idem-${randomUUID()}` },
+      }),
+    ).rejects.toMatchObject({ status: 402, code: 'INSUFFICIENT_PEACHES' })
+  })
+
+  it('refunds on failure, reaper timeout, and grants idempotent referral bonuses', async () => {
+    const inviter = await makeUser(db, 'studio')
+    const invitee = await makeUser(db, 'studio')
+    const photo = await makeReadyPhoto(db, invitee)
+    await grantPurchase(executor, {
+      userId: invitee,
+      amount: 1000,
+      label: 'Test pack',
+      providerPaymentId: `pay-${randomUUID()}`,
+    })
+    await db.query('update public.profiles set free_trial_used = true where id = $1', [invitee])
+
+    const refId = randomUUID()
+    await db.query(
+      `insert into public.referrals (id, code, inviter_id, invitee_id, status)
+       values ($1, $2, $3, $4, 'joined')`,
+      [refId, `REF-${refId.slice(0, 8)}`, inviter, invitee],
+    )
+
+    // Failure refund
+    const rFail = await createRenderJob({
+      executor,
+      userId: invitee,
+      input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: `idem-${randomUUID()}` },
+    })
+    const failingProvider: SwapProvider = {
+      name: 'mock-fail',
+      async submit() {
+        return { jobId: 'fail-1' }
+      },
+      async poll() {
+        return { status: 'failed', error: 'Synthetic GPU error' }
+      },
+    }
+    const failRes = await orchestrateRender({ executor, renderId: rFail.renderId, provider: failingProvider, pollIntervalMs: 0 })
+    expect(failRes.status).toBe('failed')
+    expect((await reconcile(executor, invitee)).balance).toBe(1000)
+
+    // Retry blocked once refunded
+    await expect(retryRender({ executor, userId: invitee, renderId: rFail.renderId })).rejects.toMatchObject({
+      status: 409,
+      code: 'RENDER_ALREADY_REFUNDED',
+    })
+
+    // Reaper timeout refund (use future `now` since renders_set_updated_at trigger resets updated_at on UPDATE)
+    const rStale = await createRenderJob({
+      executor,
+      userId: invitee,
+      input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: `idem-${randomUUID()}` },
+    })
+    const future = new Date(Date.now() + 120_000)
+    const reaped = await runRenderReaper(executor, { timeoutSeconds: 60, now: future })
+    expect(reaped.renderIds).toContain(rStale.renderId)
+    expect((await reconcile(executor, invitee)).balance).toBe(1000)
+
+    // Completed render triggers referral bonus once (+100 each)
+    const rWin = await createRenderJob({
+      executor,
+      userId: invitee,
+      input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: `idem-${randomUUID()}` },
+    })
+    await orchestrateRender({
+      executor,
+      renderId: rWin.renderId,
+      provider: new MockSwapProvider({ durationMs: 0, skipR2: true }),
+      pollIntervalMs: 0,
+    })
+    // Calling reward again is a no-op
+    const secondCall = await applyReferralFirstRenderReward(executor, invitee, rWin.renderId)
+    expect(secondCall.rewarded).toBe(false)
+    expect((await reconcile(executor, inviter)).balance).toBe(100)
+    expect((await reconcile(executor, invitee)).balance).toBe(900) // 1000 - 200 + 100
+
+    // Crons run cleanly
+    await runLedgerExpire(executor)
+    const rec = await runReconcileDaily(executor)
+    expect(rec.ok).toBe(true)
+
+    // Deleting active render returns 409; finalizing failure is idempotent
+    const rActive = await createRenderJob({
+      executor,
+      userId: invitee,
+      input: { source: 'scene', sceneSlug: 'soft-focus', quality: '720p', durationSeconds: 5, photoIds: [photo], emailMeWhenReady: true, idempotencyKey: `idem-${randomUUID()}` },
+    })
+    await transitionRender(executor, { renderId: rActive.renderId, to: 'preprocessing' })
+    await expect(deleteOrCancelRender({ executor, userId: invitee, renderId: rActive.renderId })).rejects.toMatchObject({ status: 409 })
+    await finalizeRenderFailure({ executor, renderId: rActive.renderId, errorCode: 'test', errorMessage: 'test' })
+
+    // HMAC webhook verification
+    const secret = 'test-secret'
+    const body = JSON.stringify({ jobId: 'abc', status: 'succeeded' })
+    const sig = crypto.createHmac('sha256', secret).update(body).digest('hex')
+    expect(verifyWebhookSignature(body, `sha256=${sig}`, secret)).toBe(true)
+    expect(verifyWebhookSignature(body, 'sha256=deadbeef', secret)).toBe(false)
+  })
+})
