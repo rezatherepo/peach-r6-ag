@@ -34,3 +34,23 @@ next-env.d.ts
 # downloaded local model weights (never commit large binaries)
 .cache/
 models/
+
+# Local verification, agent briefs and generated media
+/.qa/
+.pytest_cache/
+__pycache__/
+*PROMPT*.md
+/QA-*.md
+/results_gate1*.tgz
+/results/**/*.mp4
+/results/**/*.png
+/results/**/*.log
+/results/**/*.pid
+/results/gate2/*stats.json
+/results/gate2/gate2b_full.json
+/templates/beta/**/*.mp4
+/templates/beta/**/poster.jpg
+/templates/gate2/*.mp4
+/templates/gate2/*_wan/
+/templates/gate2/wan_clip_*/
+/templates/gate2/start/

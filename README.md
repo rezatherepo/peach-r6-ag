@@ -4,14 +4,14 @@ Turn one photo into a personalised video: pick a scene (or describe your own), a
 
 Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS v4**, **shadcn/ui (Base UI)**, **framer-motion**, **Supabase Postgres + RLS**, **Drizzle ORM**, **Cloudflare R2**, **pg-boss** and **RunPod Serverless (Wan 2.2)**.
 
-> **Status:** the UI is a working frontend; business data is still mocked in `localStorage` until Phase 11 of the backend roadmap wires the API routes. The full plan is in [`BACKEND-CHECKLIST.md`](BACKEND-CHECKLIST.md); UI fixes are in [`UI-UX-AUDIT.md`](UI-UX-AUDIT.md) and colour tokens in [`PALETTES.md`](PALETTES.md).
+> **Status** — Supabase mode uses backend APIs for accounts, photos and render jobs. Demo mode retains local browser data. The hybrid path has passed local mock tests only. Read the [decision, test plan and release blockers](docs/plan/HYBRID-ALIGNMENT.md) before enabling live work.
 
 ## Run locally
 
 ```bash
 npm install            # Node 20+ (developed on Node 26 / npm 11)
 cp .env.example .env.local
-npm run dev            # http://localhost:3000 (or 3110: next dev -p 3110)
+npm run dev -- -p 3110 # http://localhost:3110
 ```
 
 ## Scripts
@@ -33,8 +33,9 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
         │                     ├──► Cloudflare R2 (uploads, renders, scene assets)
         │                     └──► Telegram Stars / NOWPayments (USDT-TRC20, USDC, ETH) webhooks
         ▼
-  pg-boss queue ──► orchestrator worker ──► RunPod Serverless ComfyUI (Wan 2.2 Remix v3)
-                                        └──► ffmpeg / RIFE / Real-ESRGAN post-processing
+  pg-boss queue ──► render orchestrator ──► approved template or injected hosted generation
+                          │
+                          └──► FaceFusion 3.7.1 ──► frame QA + review ──► private R2 delivery
 ```
 
 - Decisions and rationale: [`docs/adr/`](docs/adr)
@@ -48,26 +49,19 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
 |---|---|
 | `app/` | Routes (App Router): home, scenes, create, jobs, library, peaches, account, invite, notifications, auth, help, admin |
 | `components/` | Shared UI (`peach-ui.tsx`, `photo-picker.tsx`, `growth-overlays.tsx`, `ui/*`) |
-| `lib/` | Prototype contexts (`user-context`, `renders-context`, `photos-context`), catalog + pricing (`data.ts`, `pricing.ts`), `env.ts`, `flags.ts`, `analytics.ts`, `i18n.tsx` |
+| `lib/` | Demo and API contexts (`user-context`, `renders-context`, `photos-context`), catalog + pricing (`data.ts`, `pricing.ts`), `env.ts`, `flags.ts`, `analytics.ts`, `i18n.tsx` |
 | `lib/db/` | Drizzle schema, DB client, seed SQL builders |
-| `supabase/migrations/` | SQL migrations (`0001_init.sql`) |
-| `scripts/` | `seed.ts` (catalog seed) |
+| `supabase/migrations/` | SQL migrations (0001–0005) |
+| `scripts/` | Catalog seed and pg-boss worker |
 | `tests/` | Vitest unit + DB migration/RLS tests |
 | `docs/` | ADRs and schema docs |
 | `public/` | Icons, manifest, service worker |
 
-## Roadmap progress
+## Release status
 
-- [x] **Phase 0** — repo hygiene, strict TS build, lint, tests, env contract, ADRs, CI
-- [x] **Phase 1** — schema, RLS, triggers, seed, Drizzle mirror, PGLite validation
-- [ ] Phase 2 — auth & accounts (Supabase, Google, Telegram, email OTP)
-- [ ] Phase 3 — R2 uploads + photo pipeline
-- [ ] Phase 4 — Peaches ledger & pricing engine
-- [ ] Phase 5 — scenes backend
-- [ ] Phase 6 — Telegram Stars + crypto payments (NOWPayments derived addresses)
-- [ ] Phase 7–9 — render queue, Wan 2.2 pipeline, moderation
-- [ ] Phase 10–12 — notifications, frontend integration, admin & analytics
-- [ ] Phase 13–17 — security, observability, testing, deployment, launch
+The [backend checklist](BACKEND-CHECKLIST.md) tracks historical work. The current catalog maps three 5-second beta scenes. Live hosted generation, reviewer integration, verifier intake, calibration and GPU validation remain pending.
+
+Apply migrations in order before starting the worker. Use `PIPELINE_MOCK=true` only for isolated demos. Live jobs need reviewed shot metadata, verified consent per slot, calibrated `PEACH_QA_LIMITS` and an independent reviewer. The default worker does not register hosted transports. See the [hybrid audit](docs/plan/HYBRID-ALIGNMENT.md) for the staged rollout.
 
 ## Demo mode (no Supabase env)
 
@@ -75,4 +69,4 @@ When `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are unset, t
 
 - A demo profile ("Alex") starts on Starter with 1,260 Peaches; demo OTP code `123456` works on `/signin` and "Reset demo data" appears in the avatar menu.
 - In real Supabase mode, `123456` is rejected, protected routes require cookie sessions via `middleware.ts`, and APIs backed by Postgres/R2 return `503` if run without credentials.
-- The try-free scene is **Soft focus** (`/create/soft-focus`). Age confirmation, welcome tour, install banner and announcement dismissal stay client-side in `localStorage`.
+- The try-free scene is **Soft focus** (`/create/soft-focus`). The browser age prompt is separate from verified adult evidence required for live jobs.
