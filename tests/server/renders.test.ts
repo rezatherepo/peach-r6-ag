@@ -28,6 +28,7 @@ import { runLedgerExpire, runReconcileDaily, runRenderReaper } from '@/lib/serve
 import {
   applyReferralFirstRenderReward,
   finalizeRenderFailure,
+  handleProviderWebhook,
   orchestrateRender,
   verifyWebhookSignature,
 } from '@/lib/server/renders/orchestrator'
@@ -167,6 +168,32 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       await expect(resolveTemplateForScene({ sceneSlug, catalogMap, r2 }))
         .rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
     }
+  })
+
+  it('refunds after two identity retakes and never accepts a success callback as QA', async () => {
+    const userId = await makeUser(db, 'studio')
+    await db.query('update public.profiles set free_trial_used=true where id=$1', [userId])
+    await grantPurchase(executor, { userId, amount: 1000, label: 'pack', providerPaymentId: randomUUID() })
+    const referenceId = await makeReadyPhoto(db, userId)
+    const { renderId } = await createRenderJob({ executor, userId, input: { source: 'scene',
+      sceneSlug: 'soft-focus', durationSeconds: 5, quality: '720p', photoIds: [referenceId],
+      emailMeWhenReady: false, idempotencyKey: randomUUID() } })
+    const provider = new MockSwapProvider({ durationMs: 0, skipR2: true })
+    const inspect = vi.fn(async () => {
+      const { rows } = await db.query<{ provider_job_id: string }>('select provider_job_id from renders where id=$1', [renderId])
+      await handleProviderWebhook({ executor, provider: 'mock', providerJobId: rows[0].provider_job_id,
+        status: 'succeeded', outputs: { preview720Key: 'x', clean1080Key: 'y', posterKey: 'z' } })
+      return { score: 100, slots: [Array.from({ length: 121 }, (_, index) => ({
+        index, referenceId, arcfaceCosine: 0.2, runnerUpCosine: 0.1, flicker: 0, jitter: 0,
+        seam: 0, skinDelta: 0, expressionRetention: 1,
+      }))] }
+    })
+    const result = await orchestrateRender({ executor, renderId, provider, pollIntervalMs: 0, review: {
+      inspect, limits: { similarity: 0.6, margin: 0.1, flicker: 1, jitter: 1, seam: 1, skinDelta: 1, expressionRetention: 0.5 },
+    } })
+    expect(result.status).toBe('failed')
+    expect(inspect).toHaveBeenCalledTimes(3)
+    expect((await reconcile(executor, userId)).balance).toBe(1000)
   })
 
   it.each(['slot', 'outputs', 'deadline', 'replay'])('protects paid render against %s', async scenario => {

@@ -1,3 +1,4 @@
+import { rejectReason, type Review } from './quality'
 import { reserveCall, settleCall } from './calls'
 import crypto from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
@@ -159,7 +160,7 @@ function completeOutputs(outputs: { preview720Key: string; clean1080Key: string;
     .every(key => typeof key === 'string' && key.trim())
 }
 
-export async function finalizeRenderSuccess(params: {
+async function finalizeRenderSuccess(params: {
   executor: SqlExecutor
   renderId: string
   outputs: {
@@ -360,6 +361,7 @@ export async function finalizeRenderFailure(params: {
 export async function orchestrateRender(params: {
   executor: SqlExecutor
   renderId: string
+  review?: Review
   provider?: SwapProvider
   r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'createPresignedPutUrl' | 'getBuffer' | 'head'>
   pollIntervalMs?: number
@@ -429,8 +431,8 @@ export async function orchestrateRender(params: {
           }
 
     // Load photo input keys
-    const inRes = await executor.query<{ role: string; processed_key: string | null; original_key: string | null }>(
-      `select ri.role, p.processed_key, p.original_key
+    const inRes = await executor.query<{ photo_id: string; role: string; processed_key: string | null; original_key: string | null }>(
+      `select ri.photo_id, ri.role, p.processed_key, p.original_key
        from public.render_inputs ri
        left join public.photos p on p.id = ri.photo_id
        where ri.render_id = $1
@@ -446,6 +448,8 @@ export async function orchestrateRender(params: {
       if (row.role !== `reference_${index + 1}` || !key) throw new Error('Invalid ordered photo slot')
       return key
     })
+    if (provider.name !== 'mock' && !params.review) throw Error('Calibrated QA unavailable')
+    const references = inRes.rows.map(row => row.photo_id)
     const canSign = Boolean(params.r2 || isR2Configured())
     const storage = canSign ? (params.r2 ?? getR2Storage()) : null
     const photos = await Promise.all(
@@ -462,221 +466,236 @@ export async function orchestrateRender(params: {
 
     const defaults = lockedSwapDefaultsForActors(Math.max(1, photos.length))
 
-    // Contract v2: presign template GET URLs (scenes bucket) and output PUT URLs (renders bucket)
-    const preview720Key = renderPreview720Key(renderId)
-    const clean1080Key = renderClean1080Key(renderId)
-    const posterKey = renderPosterKey(renderId)
-    let templateVideoUrl: string | undefined
-    let metadataUrl: string | undefined
-    let maskUrls: string[] | undefined
-    let audioUrl: string | null = null
-    let preview720PutUrl: string | undefined
-    let clean1080PutUrl: string | undefined
-    let posterPutUrl: string | undefined
+    for (const take of [0, 1, 2] as const) {
+      const outputId = take ? renderId + '/take-' + take : renderId
+      // Contract v2: presign template GET URLs (scenes bucket) and output PUT URLs (renders bucket)
+      const preview720Key = renderPreview720Key(outputId)
+      const clean1080Key = renderClean1080Key(outputId)
+      const posterKey = renderPosterKey(outputId)
+      let templateVideoUrl: string | undefined
+      let metadataUrl: string | undefined
+      let maskUrls: string[] | undefined
+      let audioUrl: string | null = null
+      let preview720PutUrl: string | undefined
+      let clean1080PutUrl: string | undefined
+      let posterPutUrl: string | undefined
 
-    if (storage) {
-      try {
-        templateVideoUrl = (
-          await storage.createPresignedGetUrl({
-            bucket: 'scenes',
-            key: templateInfo.videoKey,
-            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-          })
-        ).url
-        metadataUrl = (
-          await storage.createPresignedGetUrl({
-            bucket: 'scenes',
-            key: templateInfo.metadataKey,
-            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-          })
-        ).url
-        maskUrls = await Promise.all(
-          templateInfo.maskKeys.map(
-            async k =>
-              (
-                await storage.createPresignedGetUrl({
-                  bucket: 'scenes',
-                  key: k,
-                  expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-                })
-              ).url,
-          ),
-        )
-        if (templateInfo.audioKey) {
-          audioUrl = (
+      if (storage) {
+        try {
+          templateVideoUrl = (
             await storage.createPresignedGetUrl({
               bucket: 'scenes',
-              key: templateInfo.audioKey,
+              key: templateInfo.videoKey,
               expiresIn: PRESIGN_WORKER_TTL_SECONDS,
             })
           ).url
+          metadataUrl = (
+            await storage.createPresignedGetUrl({
+              bucket: 'scenes',
+              key: templateInfo.metadataKey,
+              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+            })
+          ).url
+          maskUrls = await Promise.all(
+            templateInfo.maskKeys.map(
+              async k =>
+                (
+                  await storage.createPresignedGetUrl({
+                    bucket: 'scenes',
+                    key: k,
+                    expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+                  })
+                ).url,
+            ),
+          )
+          if (templateInfo.audioKey) {
+            audioUrl = (
+              await storage.createPresignedGetUrl({
+                bucket: 'scenes',
+                key: templateInfo.audioKey,
+                expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+              })
+            ).url
+          }
+          preview720PutUrl = (
+            await storage.createPresignedPutUrl({
+              bucket: 'renders',
+              key: preview720Key,
+              contentType: 'video/mp4',
+              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+            })
+          ).url
+          clean1080PutUrl = (
+            await storage.createPresignedPutUrl({
+              bucket: 'renders',
+              key: clean1080Key,
+              contentType: 'video/mp4',
+              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+            })
+          ).url
+          posterPutUrl = (
+            await storage.createPresignedPutUrl({
+              bucket: 'renders',
+              key: posterKey,
+              contentType: 'image/jpeg',
+              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+            })
+          ).url
+        } catch (error) {
+          if (provider.name === 'runpod') throw error
+          // Leave undefined when running against a minimal mock storage in unit tests
         }
-        preview720PutUrl = (
-          await storage.createPresignedPutUrl({
-            bucket: 'renders',
-            key: preview720Key,
-            contentType: 'video/mp4',
-            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-          })
-        ).url
-        clean1080PutUrl = (
-          await storage.createPresignedPutUrl({
-            bucket: 'renders',
-            key: clean1080Key,
-            contentType: 'video/mp4',
-            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-          })
-        ).url
-        posterPutUrl = (
-          await storage.createPresignedPutUrl({
-            bucket: 'renders',
-            key: posterKey,
-            contentType: 'image/jpeg',
-            expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-          })
-        ).url
-      } catch (error) {
-        if (provider.name === 'runpod') throw error
-        // Leave undefined when running against a minimal mock storage in unit tests
       }
-    }
 
-    const callKey = JSON.stringify([renderId, 'swap', render.attempt_count])
-    const reserved = await reserveCall(executor, callKey, {
-      renderId, shot: 0, take: 0, seconds: parseInt(templateInfo.duration), loras: [],
-      provider: provider.name, model: defaults.variant, label: 'internal',
-      payload: [templateInfo.videoKey, photoKeys, render.quality, defaults],
-    })
-    if (!reserved) return { status: 'skipped' }
-    const submitted = await provider.submit({
-      renderId,
-      actorCount,
-      templateSlug: templateInfo.templateSlug,
-      duration: templateInfo.duration,
-      templateVideoPath: templateInfo.videoKey,
-      metadataPath: templateInfo.metadataKey,
-      maskPaths: templateInfo.maskKeys,
-      audioPath: templateInfo.audioKey,
-      templateVideoUrl,
-      metadataUrl,
-      maskUrls,
-      audioUrl,
-      photos,
-      quality: render.quality,
-      defaults,
-      outputs: {
-        preview720Key,
-        clean1080Key,
-        posterKey,
-        preview720PutUrl,
-        clean1080PutUrl,
-        posterPutUrl,
-      },
-    })
-
-    // Stage 2: rendering (15 -> 80)
-    await executor.transaction(tx =>
-      transitionRenderInTx(tx, {
+      const callKey = JSON.stringify([renderId, 'swap', render.attempt_count, take])
+      const reserved = await reserveCall(executor, callKey, {
+        renderId, shot: 0, take, seconds: parseInt(templateInfo.duration), loras: [],
+        provider: provider.name, model: defaults.variant, label: 'internal',
+        payload: [templateInfo.videoKey, photoKeys, render.quality, defaults],
+      })
+      if (!reserved) return { status: 'skipped' }
+      const submitted = await provider.submit({
         renderId,
-        to: 'rendering',
-        stage: 'rendering',
-        progress: 20,
-        message: 'Running face swap',
-        provider: provider.name,
-        providerJobId: submitted.jobId,
-        data: { swapDefaults: defaults },
-      }),
-    )
+        actorCount,
+        templateSlug: templateInfo.templateSlug,
+        duration: templateInfo.duration,
+        templateVideoPath: templateInfo.videoKey,
+        metadataPath: templateInfo.metadataKey,
+        maskPaths: templateInfo.maskKeys,
+        audioPath: templateInfo.audioKey,
+        templateVideoUrl,
+        metadataUrl,
+        maskUrls,
+        audioUrl,
+        photos,
+        quality: render.quality,
+        defaults,
+        outputs: {
+          preview720Key,
+          clean1080Key,
+          posterKey,
+          preview720PutUrl,
+          clean1080PutUrl,
+          posterPutUrl,
+        },
+      })
 
-    const deadline = Date.now() + budget.totalTimeoutSeconds * 1000
-    const poll = async () => {
-      const remaining = deadline - Date.now()
-      if (remaining <= 0) throw new Error('Provider deadline exceeded')
-      const signal = AbortSignal.timeout(remaining)
-      const result = await Promise.race([
-        provider.poll(submitted.jobId, signal),
-        new Promise<never>((_, reject) => signal.addEventListener('abort',
-          () => reject(new Error('Provider deadline exceeded')), { once: true })),
-      ])
-      if (Date.now() >= deadline) throw new Error('Provider deadline exceeded')
-      return result
-    }
-    let pollRes = await poll()
-    let polls = 0
-    while ((pollRes.status === 'queued' || pollRes.status === 'running') && polls < maxPolls) {
-      polls++
-      const pct = Math.min(78, 20 + polls * 6)
+      // Stage 2: rendering (15 -> 80)
       await executor.transaction(tx =>
         transitionRenderInTx(tx, {
           renderId,
           to: 'rendering',
           stage: 'rendering',
-          progress: pct,
-          message: pollRes.status === 'queued' ? 'Waiting for GPU worker' : 'Rendering frames',
-          allowSameStatusProgress: true,
+          progress: 20,
+          message: 'Running face swap',
+          provider: provider.name,
+          providerJobId: submitted.jobId,
+          allowSameStatusProgress: take > 0,
+          data: { swapDefaults: defaults, take },
         }),
       )
-      if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
-      pollRes = await poll()
-    }
 
-    if (pollRes.status === 'failed') await settleCall(executor, callKey, 'failed', pollRes.costUsd)
-    if (pollRes.status !== 'succeeded' || !pollRes.outputs || !completeOutputs(pollRes.outputs)) {
-      await finalizeRenderFailure({
+      const deadline = Date.now() + budget.totalTimeoutSeconds * 1000
+      const poll = async () => {
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) throw new Error('Provider deadline exceeded')
+        const signal = AbortSignal.timeout(remaining)
+        const result = await Promise.race([
+          provider.poll(submitted.jobId, signal),
+          new Promise<never>((_, reject) => signal.addEventListener('abort',
+            () => reject(new Error('Provider deadline exceeded')), { once: true })),
+        ])
+        if (Date.now() >= deadline) throw new Error('Provider deadline exceeded')
+        return result
+      }
+      let pollRes = await poll()
+      let polls = 0
+      while ((pollRes.status === 'queued' || pollRes.status === 'running') && polls < maxPolls) {
+        polls++
+        const pct = Math.min(78, 20 + polls * 6)
+        await executor.transaction(tx =>
+          transitionRenderInTx(tx, {
+            renderId,
+            to: 'rendering',
+            stage: 'rendering',
+            progress: pct,
+            message: pollRes.status === 'queued' ? 'Waiting for GPU worker' : 'Rendering frames',
+            allowSameStatusProgress: true,
+          }),
+        )
+        if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
+        pollRes = await poll()
+      }
+
+      if (pollRes.status === 'failed') await settleCall(executor, callKey, 'failed', pollRes.costUsd)
+      if (pollRes.status !== 'succeeded' || !pollRes.outputs || !completeOutputs(pollRes.outputs)) {
+        await finalizeRenderFailure({
+          executor,
+          renderId,
+          errorCode: 'PROVIDER_FAILED',
+          errorMessage: pollRes.error ?? 'Render provider timed out or failed.',
+        })
+        return { status: 'failed' }
+      }
+
+      if (provider.name === 'runpod') {
+        if (!storage) throw new Error('Missing output storage')
+        const out = pollRes.outputs
+        for (const [expected, actual, bytes] of [
+          [preview720Key, out.preview720Key, out.bytes?.preview720],
+          [clean1080Key, out.clean1080Key, out.bytes?.clean1080],
+          [posterKey, out.posterKey, out.bytes?.poster],
+        ] as const) {
+          if (expected !== actual || !bytes || bytes <= 0) throw new Error('Invalid worker delivery')
+          const head = await storage.head({ bucket: 'renders', key: expected })
+          if (!head.exists || head.contentLength !== bytes) throw new Error('R2 output length mismatch')
+        }
+      }
+
+      await settleCall(executor, callKey, 'success', pollRes.costUsd, pollRes.outputs.clean1080Key)
+
+      if (params.review) {
+        const report = await params.review.inspect(pollRes.outputs.clean1080Key, [...references])
+        const frames = 'frame_count' in templateInfo.metadata ? templateInfo.metadata.frame_count : 0
+        const reason = rejectReason(report, params.review.limits, references, frames)
+        if (reason) {
+          if (take === 2 || reason === 'coverage') throw Error('QA rejection: ' + reason)
+          continue
+        }
+      }
+
+      // Stage 3: postprocessing (80 -> 92)
+      await executor.transaction(tx =>
+        transitionRenderInTx(tx, {
+          renderId,
+          to: 'postprocessing',
+          stage: 'postprocessing',
+          progress: 86,
+          message: 'Finalizing preview and clean 1080p masters',
+        }),
+      )
+
+      // Stage 4: moderating (92 -> 97)
+      await executor.transaction(tx =>
+        transitionRenderInTx(tx, {
+          renderId,
+          to: 'moderating',
+          stage: 'moderating',
+          progress: 95,
+          message: 'Running safety checks',
+        }),
+      )
+
+      // Stage 5: ready (100) + captureHold + outputs + notification + referral reward
+      await finalizeRenderSuccess({
         executor,
         renderId,
-        errorCode: 'PROVIDER_FAILED',
-        errorMessage: pollRes.error ?? 'Render provider timed out or failed.',
+        outputs: pollRes.outputs,
+        costUsd: pollRes.costUsd,
       })
-      return { status: 'failed' }
+      return { status: 'ready' }
     }
-
-    if (provider.name === 'runpod') {
-      if (!storage) throw new Error('Missing output storage')
-      const out = pollRes.outputs
-      for (const [expected, actual, bytes] of [
-        [preview720Key, out.preview720Key, out.bytes?.preview720],
-        [clean1080Key, out.clean1080Key, out.bytes?.clean1080],
-        [posterKey, out.posterKey, out.bytes?.poster],
-      ] as const) {
-        if (expected !== actual || !bytes || bytes <= 0) throw new Error('Invalid worker delivery')
-        const head = await storage.head({ bucket: 'renders', key: expected })
-        if (!head.exists || head.contentLength !== bytes) throw new Error('R2 output length mismatch')
-      }
-    }
-
-    await settleCall(executor, callKey, 'success', pollRes.costUsd, pollRes.outputs.clean1080Key)
-
-    // Stage 3: postprocessing (80 -> 92)
-    await executor.transaction(tx =>
-      transitionRenderInTx(tx, {
-        renderId,
-        to: 'postprocessing',
-        stage: 'postprocessing',
-        progress: 86,
-        message: 'Finalizing preview and clean 1080p masters',
-      }),
-    )
-
-    // Stage 4: moderating (92 -> 97)
-    await executor.transaction(tx =>
-      transitionRenderInTx(tx, {
-        renderId,
-        to: 'moderating',
-        stage: 'moderating',
-        progress: 95,
-        message: 'Running safety checks',
-      }),
-    )
-
-    // Stage 5: ready (100) + captureHold + outputs + notification + referral reward
-    await finalizeRenderSuccess({
-      executor,
-      renderId,
-      outputs: pollRes.outputs,
-      costUsd: pollRes.costUsd,
-    })
-    return { status: 'ready' }
+    throw Error('Retakes exhausted')
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     await finalizeRenderFailure({
@@ -721,14 +740,8 @@ export async function handleProviderWebhook(params: {
   const row = res.rows[0]
   if (!row) return { handled: false }
 
-  if (params.status === 'succeeded' && params.outputs && completeOutputs(params.outputs)) {
-    await finalizeRenderSuccess({
-      executor: params.executor,
-      renderId: row.id,
-      outputs: params.outputs,
-      costUsd: params.costUsd,
-    })
-  } else {
+  // Only the polling worker can verify storage, slot QA and consent before capture.
+  if (params.status === 'failed') {
     await finalizeRenderFailure({
       executor: params.executor,
       renderId: row.id,

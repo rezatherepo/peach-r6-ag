@@ -17,3 +17,24 @@ it('requires approval, rejects unverified endpoints and orders fallback without 
   await expect(routeHosted(req, routes, adapters)).rejects.toThrow('timeout')
   expect(send).toHaveBeenCalledTimes(1)
 })
+
+import { rejectReason } from '@/lib/server/renders/quality'
+
+const limits = { similarity: 0.6, margin: 0.1, flicker: 1, jitter: 1, seam: 1, skinDelta: 1, expressionRetention: 0.5 }
+const good = { index: 0, referenceId: 'a', arcfaceCosine: 0.9, runnerUpCosine: 0.3,
+  flicker: 0, jitter: 0, seam: 0, skinDelta: 0, expressionRetention: 1 }
+it('checks every frame even at 100/100', () => {
+  const check = (change: Partial<typeof good>) => rejectReason({
+    score: 100, slots: [[good, { ...good, index: 1, ...change }]],
+  }, limits, ['a'], 2)
+  expect(check({})).toBeNull()
+  expect(check({ arcfaceCosine: 0.4 })).toBe('identity')
+  expect(check({ runnerUpCosine: 0.88 })).toBe('identity')
+  expect(check({ referenceId: 'b' })).toBe('coverage')
+  expect(check({ index: 0 })).toBe('coverage')
+  expect(check({ flicker: 2 })).toBe('motion')
+  expect(check({ jitter: 2 })).toBe('motion')
+  expect(check({ seam: 2 })).toBe('boundary')
+  expect(check({ skinDelta: 2 })).toBe('boundary')
+  expect(check({ expressionRetention: 0 })).toBe('expression')
+})
