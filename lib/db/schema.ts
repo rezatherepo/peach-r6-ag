@@ -396,6 +396,7 @@ export const renders = pgTable(
     provider: text('provider'),
     providerJobId: text('provider_job_id'),
     providerCostUsd: numeric('provider_cost_usd', { precision: 10, scale: 5 }),
+    idempotencyKey: text('idempotency_key').unique(),
     attemptCount: integer('attempt_count').notNull().default(0),
     errorCode: text('error_code'),
     errorMessage: text('error_message'),

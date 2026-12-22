@@ -1,0 +1,26 @@
+{
+  "bucket": "peach-scenes-public-dev",
+  "mappings": {
+    "soft-focus": {
+      "templateSlug": "beta-explicit-solo",
+      "cast": "Solo",
+      "actorCount": 1,
+      "availableDurations": ["5s", "8s"],
+      "defaultDuration": "5s"
+    },
+    "somewhere-together": {
+      "templateSlug": "beta-duo",
+      "cast": "Duo",
+      "actorCount": 2,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    },
+    "holiday-at-home": {
+      "templateSlug": "beta-trio",
+      "cast": "Trio",
+      "actorCount": 3,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    }
+  }
+}

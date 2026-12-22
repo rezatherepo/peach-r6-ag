@@ -542,8 +542,8 @@ export function grantAdmin(
   })
 }
 
-export function holdForRender(
-  executor: SqlExecutor,
+export async function holdForRenderInTx(
+  tx: SqlQueryClient,
   userId: string,
   renderId: string,
   amountInput: number,
@@ -553,30 +553,38 @@ export function holdForRender(
   const now = options.now ?? new Date()
   const holdKey = options.idempotencyKey ?? `render:${renderId}:hold`
 
-  return executor.transaction(async tx => {
-    const startBalance = await lockUserAndBalance(tx, userId)
+  const startBalance = await lockUserAndBalance(tx, userId)
 
-    const existing = await tx.query<RawHoldRow>(
-      'select * from public.peach_holds where render_id = $1 or hold_idempotency_key = $2 limit 1',
-      [renderId, holdKey],
-    )
-    if (existing.rows[0]) {
-      return { hold: mapHoldRow(existing.rows[0]), balance: startBalance, replayed: true }
-    }
+  const existing = await tx.query<RawHoldRow>(
+    'select * from public.peach_holds where render_id = $1 or hold_idempotency_key = $2 limit 1',
+    [renderId, holdKey],
+  )
+  if (existing.rows[0]) {
+    return { hold: mapHoldRow(existing.rows[0]), balance: startBalance, replayed: true }
+  }
 
-    const settled = await expireOverdueLotsInTx(tx, userId, now, startBalance)
-    const { allocations, newBalance } = await deductFifoLotsInTx(tx, userId, amount, now, settled.balance)
+  const settled = await expireOverdueLotsInTx(tx, userId, now, startBalance)
+  const { allocations, newBalance } = await deductFifoLotsInTx(tx, userId, amount, now, settled.balance)
 
-    const inserted = await tx.query<RawHoldRow>(
-      `insert into public.peach_holds
-        (user_id, render_id, amount, status, lot_allocations, hold_idempotency_key)
-       values ($1, $2, $3, 'held', ($4::text)::jsonb, $5)
-       returning *`,
-      [userId, renderId, amount, JSON.stringify(allocations), holdKey],
-    )
+  const inserted = await tx.query<RawHoldRow>(
+    `insert into public.peach_holds
+      (user_id, render_id, amount, status, lot_allocations, hold_idempotency_key)
+     values ($1, $2, $3, 'held', ($4::text)::jsonb, $5)
+     returning *`,
+    [userId, renderId, amount, JSON.stringify(allocations), holdKey],
+  )
 
-    return { hold: mapHoldRow(inserted.rows[0]), balance: newBalance, replayed: false }
-  })
+  return { hold: mapHoldRow(inserted.rows[0]), balance: newBalance, replayed: false }
+}
+
+export function holdForRender(
+  executor: SqlExecutor,
+  userId: string,
+  renderId: string,
+  amountInput: number,
+  options: { now?: Date; idempotencyKey?: string } = {},
+): Promise<{ hold: HoldRecord; balance: number; replayed: boolean }> {
+  return executor.transaction(tx => holdForRenderInTx(tx, userId, renderId, amountInput, options))
 }
 
 export async function captureHold(

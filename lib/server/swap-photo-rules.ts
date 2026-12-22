@@ -7,9 +7,7 @@ import { z } from 'zod'
  * multiple faces appear in a source image, and skips photos with zero faces.
  * Enforce exact slot counts (Solo=1, Duo=2, Trio=3), face_count===1, and
  * minimum quality/size before submitting a render job.
- *
- * TODO(Phase 8): wire validateSwapPhotos() into the render-submit route
- * (app/api/renders/route.ts) once created; currently unit-tested standalone.
+ * Wired into POST /api/renders via lib/server/renders/create.ts (Phase 7).
  */
 
 export type SwapCast = 'Solo' | 'Duo' | 'Trio'

@@ -25,6 +25,7 @@ export const publicEnv = publicSchema.parse({
 // integration is wired; `requireEnv()` enforces presence at the point of use.
 const serverSchema = z.object({
   DATABASE_URL: z.string().optional(),
+  WORKER_DATABASE_URL: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 
   R2_ACCOUNT_ID: z.string().optional(),
@@ -61,11 +62,13 @@ const serverSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 
   RUNPOD_API_KEY: z.string().optional(),
+  RUNPOD_ENDPOINT_ID: z.string().optional(),
   RUNPOD_ENDPOINT_SCENE: z.string().optional(),
   RUNPOD_ENDPOINT_FREEFORM: z.string().optional(),
   RUNPOD_ENDPOINT_REFVIDEO: z.string().optional(),
   RUNPOD_ENDPOINT_PHOTO: z.string().optional(),
   RUNPOD_WEBHOOK_SECRET: z.string().optional(),
+  PROVIDER_WEBHOOK_SECRET: z.string().optional(),
 
   SPICYAPI_KEY: z.string().optional(),
   FAL_KEY: z.string().optional(),

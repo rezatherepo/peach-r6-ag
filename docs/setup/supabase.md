@@ -10,7 +10,7 @@ Short reference for provisioning and verifying Supabase Auth, Postgres migration
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase Dashboard → **Project Settings → Data API** (Project URL, `https://<ref>.supabase.co`) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase Dashboard → **Project Settings → API Keys** (`anon` public JWT key) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase Dashboard → **Project Settings → API Keys** (`service_role` secret JWT key — server only, never `NEXT_PUBLIC_`) |
-| `DATABASE_URL` | Supabase Dashboard → **Connect → Session pooler** (port `5432`, required for `postgres.js` migrations and `pg-boss` advisory locks; add `?sslmode=require`) |
+| `DATABASE_URL` | Supabase Dashboard → **Connect → Transaction pooler** (port `6543`, used with `prepare: false` in `postgres.js`; add `?sslmode=require`). **Never** use the `:5432` session-mode pooler (it raises `EMAXCONNSESSION` under load). For the long-running worker (`pg-boss`), if `:6543` causes advisory-lock trouble, set `WORKER_DATABASE_URL` (or `DATABASE_URL`) to Supabase's **DIRECT** non-pooler connection (`db.<ref>.supabase.co:5432`) — never the pooler `:5432`. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Cloud Console → **APIs & Services → Credentials** (Web application OAuth client) |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` / `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | `@BotFather` (`/newbot`); omit `@` from username |
 | `TELEGRAM_WEBHOOK_SECRET` | Any random 32+ character hex string (`openssl rand -hex 24`) |
@@ -42,9 +42,16 @@ Never commit `.env.local` (already ignored by `.gitignore`).
 Never edit an already-pushed migration file (`supabase/migrations/0001_init.sql`, `0002_phase4_and_trio_inputs.sql`); add a new numbered migration instead.
 
 ```bash
-# Apply pending SQL migrations in supabase/migrations/ and print table/RLS/constraint verification
+# Apply pending SQL migrations in supabase/migrations/ (incl. 0003_phase7_renders_templates_realtime.sql)
 npx tsx scripts/db-push.ts
 
 # Seed the public catalog (idempotent: 13 categories, 48 scenes, 89 links, 6 feature flags, flash campaign)
 npm run db:seed
+
+# Attach Gate 4 beta template assets to the 3 mapped catalog scenes (idempotent)
+npx tsx scripts/seed-beta-templates.ts
 ```
+
+## 4. Realtime Publication (Phase 7)
+
+`supabase/migrations/0003_phase7_renders_templates_realtime.sql` adds `public.renders` and `public.render_events` to the `supabase_realtime` publication (idempotently). Existing RLS policies restrict Realtime rows to the owning `user_id = auth.uid()`. Clients subscribe to `renders` updates on `/jobs/[id]` and `/library` with a 3 s HTTP polling fallback.
