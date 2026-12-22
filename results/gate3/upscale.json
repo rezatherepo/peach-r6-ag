@@ -1,0 +1,328 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090 (Secure Cloud)",
+  "gpu_hourly_usd": 0.89,
+  "path_L": {
+    "explicit_wan": {
+      "wall_s": 2.02,
+      "cost_usd": 0.0005,
+      "ratio_vs_720p_swap": 0.061,
+      "size_bytes": 2845080,
+      "flags": [],
+      "baseline_720p": {
+        "actor_1": {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6535,
+          "arcface_p10": 0.6359,
+          "orig_actor_sim_mean": 0.167,
+          "swap_liveness_drop": 0.833,
+          "flicker_mean": 0.0123
+        }
+      },
+      "metrics": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6528,
+            "arcface_p10": 0.6304,
+            "orig_actor_sim_mean": 0.1663,
+            "swap_liveness_drop": 0.8337,
+            "flicker_mean": 0.0135
+          }
+        ],
+        "trio_misrouted_frames": 0
+      }
+    },
+    "duo_wan": {
+      "wall_s": 2.04,
+      "cost_usd": 0.0005,
+      "ratio_vs_720p_swap": 0.031,
+      "size_bytes": 3472906,
+      "flags": [],
+      "baseline_720p": {
+        "actor_1": {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6754,
+          "arcface_p10": 0.6664,
+          "orig_actor_sim_mean": 0.2027,
+          "swap_liveness_drop": 0.7973,
+          "flicker_mean": 0.0293
+        },
+        "actor_2": {
+          "actor_id": "actor_2",
+          "arcface_mean": 0.7175,
+          "arcface_p10": 0.7008,
+          "orig_actor_sim_mean": 0.1028,
+          "swap_liveness_drop": 0.8972,
+          "flicker_mean": 0.0218
+        }
+      },
+      "metrics": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6731,
+            "arcface_p10": 0.661,
+            "orig_actor_sim_mean": 0.1995,
+            "swap_liveness_drop": 0.8005,
+            "flicker_mean": 0.0309
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.7159,
+            "arcface_p10": 0.6983,
+            "orig_actor_sim_mean": 0.1022,
+            "swap_liveness_drop": 0.8978,
+            "flicker_mean": 0.0229
+          }
+        ],
+        "trio_misrouted_frames": 0
+      }
+    },
+    "trio_wan": {
+      "wall_s": 2.04,
+      "cost_usd": 0.0005,
+      "ratio_vs_720p_swap": 0.02,
+      "size_bytes": 3747345,
+      "flags": [],
+      "baseline_720p": {
+        "actor_1": {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6676,
+          "arcface_p10": 0.6492,
+          "orig_actor_sim_mean": 0.1771,
+          "swap_liveness_drop": 0.8229,
+          "flicker_mean": 0.0177
+        },
+        "actor_2": {
+          "actor_id": "actor_2",
+          "arcface_mean": 0.7359,
+          "arcface_p10": 0.7246,
+          "orig_actor_sim_mean": 0.289,
+          "swap_liveness_drop": 0.711,
+          "flicker_mean": 0.0214
+        },
+        "actor_3": {
+          "actor_id": "actor_3",
+          "arcface_mean": 0.6518,
+          "arcface_p10": 0.633,
+          "orig_actor_sim_mean": 0.163,
+          "swap_liveness_drop": 0.837,
+          "flicker_mean": 0.0168
+        }
+      },
+      "metrics": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.667,
+            "arcface_p10": 0.6537,
+            "orig_actor_sim_mean": 0.1769,
+            "swap_liveness_drop": 0.8231,
+            "flicker_mean": 0.0187
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.7353,
+            "arcface_p10": 0.7175,
+            "orig_actor_sim_mean": 0.2867,
+            "swap_liveness_drop": 0.7133,
+            "flicker_mean": 0.0235
+          },
+          {
+            "actor_id": "actor_3",
+            "arcface_mean": 0.6506,
+            "arcface_p10": 0.631,
+            "orig_actor_sim_mean": 0.1624,
+            "swap_liveness_drop": 0.8376,
+            "flicker_mean": 0.0176
+          }
+        ],
+        "trio_misrouted_frames": 0
+      }
+    }
+  },
+  "path_E": {
+    "explicit_wan": {
+      "esrgan_s": 79.23,
+      "lanczos_encode_s": 2.12,
+      "wall_s": 81.35,
+      "peak_vram_mb": 4061,
+      "cost_usd": 0.0201,
+      "ratio_vs_720p_swap": 2.46,
+      "size_bytes": 2692392,
+      "flags": [],
+      "baseline_720p": {
+        "actor_1": {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6535,
+          "arcface_p10": 0.6359,
+          "orig_actor_sim_mean": 0.167,
+          "swap_liveness_drop": 0.833,
+          "flicker_mean": 0.0123
+        }
+      },
+      "metrics": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6426,
+            "arcface_p10": 0.6217,
+            "orig_actor_sim_mean": 0.1627,
+            "swap_liveness_drop": 0.8373,
+            "flicker_mean": 0.0154
+          }
+        ],
+        "trio_misrouted_frames": 0
+      }
+    },
+    "duo_wan": {
+      "esrgan_s": 70.48,
+      "lanczos_encode_s": 2.09,
+      "wall_s": 72.57,
+      "peak_vram_mb": 4061,
+      "cost_usd": 0.0179,
+      "ratio_vs_720p_swap": 1.1,
+      "size_bytes": 3007755,
+      "flags": [],
+      "baseline_720p": {
+        "actor_1": {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6754,
+          "arcface_p10": 0.6664,
+          "orig_actor_sim_mean": 0.2027,
+          "swap_liveness_drop": 0.7973,
+          "flicker_mean": 0.0293
+        },
+        "actor_2": {
+          "actor_id": "actor_2",
+          "arcface_mean": 0.7175,
+          "arcface_p10": 0.7008,
+          "orig_actor_sim_mean": 0.1028,
+          "swap_liveness_drop": 0.8972,
+          "flicker_mean": 0.0218
+        }
+      },
+      "metrics": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6628,
+            "arcface_p10": 0.6503,
+            "orig_actor_sim_mean": 0.1976,
+            "swap_liveness_drop": 0.8024,
+            "flicker_mean": 0.035
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.7182,
+            "arcface_p10": 0.7016,
+            "orig_actor_sim_mean": 0.1012,
+            "swap_liveness_drop": 0.8988,
+            "flicker_mean": 0.0259
+          }
+        ],
+        "trio_misrouted_frames": 0
+      }
+    },
+    "trio_wan": {
+      "esrgan_s": 69.96,
+      "lanczos_encode_s": 2.13,
+      "wall_s": 72.09,
+      "peak_vram_mb": 4061,
+      "cost_usd": 0.0178,
+      "ratio_vs_720p_swap": 0.71,
+      "size_bytes": 3317260,
+      "flags": [],
+      "baseline_720p": {
+        "actor_1": {
+          "actor_id": "actor_1",
+          "arcface_mean": 0.6676,
+          "arcface_p10": 0.6492,
+          "orig_actor_sim_mean": 0.1771,
+          "swap_liveness_drop": 0.8229,
+          "flicker_mean": 0.0177
+        },
+        "actor_2": {
+          "actor_id": "actor_2",
+          "arcface_mean": 0.7359,
+          "arcface_p10": 0.7246,
+          "orig_actor_sim_mean": 0.289,
+          "swap_liveness_drop": 0.711,
+          "flicker_mean": 0.0214
+        },
+        "actor_3": {
+          "actor_id": "actor_3",
+          "arcface_mean": 0.6518,
+          "arcface_p10": 0.633,
+          "orig_actor_sim_mean": 0.163,
+          "swap_liveness_drop": 0.837,
+          "flicker_mean": 0.0168
+        }
+      },
+      "metrics": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6606,
+            "arcface_p10": 0.6474,
+            "orig_actor_sim_mean": 0.1666,
+            "swap_liveness_drop": 0.8334,
+            "flicker_mean": 0.0217
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.7216,
+            "arcface_p10": 0.7074,
+            "orig_actor_sim_mean": 0.2968,
+            "swap_liveness_drop": 0.7032,
+            "flicker_mean": 0.0274
+          },
+          {
+            "actor_id": "actor_3",
+            "arcface_mean": 0.6482,
+            "arcface_p10": 0.6277,
+            "orig_actor_sim_mean": 0.1605,
+            "swap_liveness_drop": 0.8395,
+            "flicker_mean": 0.0199
+          }
+        ],
+        "trio_misrouted_frames": 0
+      }
+    }
+  },
+  "reverse_order": {
+    "explicit_wan": {
+      "tpl_upscale_s": 2.04,
+      "mode": "mask_crop",
+      "variant": "hyperswap_1c_256",
+      "startup_ms": 1020,
+      "total_ms": 80900,
+      "swap_s": 80.9,
+      "peak_vram_mb": 7031,
+      "peak_disk_mb": 341.3,
+      "cost_usd": 0.02,
+      "ratio_vs_720p_swap": 2.44,
+      "flags": [],
+      "metrics": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6562,
+            "arcface_p10": 0.6341,
+            "orig_actor_sim_mean": 0.1744,
+            "swap_liveness_drop": 0.8256,
+            "flicker_mean": 0.0129
+          }
+        ],
+        "trio_misrouted_frames": 0
+      }
+    }
+  },
+  "decision": {
+    "rule": "Path E = clean 1080p tier iff ArcFace within 0.02 of 720p AND cost/time <= 3x swap time; else Lanczos for both.",
+    "arcface_within_0_02_all": true,
+    "time_le_3x_swap_all": true,
+    "clean_1080p_tier": "Path E (real_esrgan_x2 -> Lanczos 1080p)",
+    "base_720p_tier": "Native 720p (Path L if 1080p requested without ESRGAN)"
+  }
+}

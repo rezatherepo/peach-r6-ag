@@ -118,6 +118,7 @@ python3.11 worker/bakeoff.py --provider cuda --manifest templates/gate1/bakeoff_
 - **Audio preservation:** `_encode_png_sequence()` uses `-map 0:v:0 -map 1:a? -c:a copy -movflags +faststart`; `bakeoff.py` checks `audio_md5_match` (bit-identical AAC stream MD5).
 - **422 photo rules:** standalone validator at `lib/server/swap-photo-rules.ts` (`Solo=1`, `Duo=2`, `Trio=3`, `face_count===1`, `LOW_QUALITY_MIN_SCORE=0.5`, `LOW_QUALITY_MIN_FACE_PX=128`); unit tests at `tests/server/swap-photo-rules.test.ts` (`TODO(Phase 8)` — not yet wired).
 - **Gate 1 locked defaults (RTX 4090, 192 frames @ 1080p/24fps, FaceFusion 3.7.1):**
+  - See [docs/plan/TEMPLATE-PIPELINE.md](../docs/plan/TEMPLATE-PIPELINE.md) for the full template production contract, R2 layout, `scene_assets` kinds, acceptance bar, and Beta batch spec.
   - **Solo:** `mask_crop`, `hyperswap_1c_256`, `512x512` (1 photo) — `92.7 s` (`2.07 fps`), ArcFace `0.7029/0.7019`, drop `0.7045`, flicker `0.0001`, audio OK.
   - **Duo:** `mask_first`, `hyperswap_1c_256`, `512x512` — `227.4 s` (`0.84 fps`), `0/192` misrouted, audio OK. (`mask_crop` is allowed for Duo only when the two `2x` bbox crops do not overlap; Gate 1 `duo_01_8s` measured `198.3 s` / `$0.049` at `$0.89/hr`.)
   - **Trio:** `mask_first`, `hyperswap_1c_256`, `512x512` — `322.2 s` (`0.60 fps`), `0/192` misrouted, audio OK.
