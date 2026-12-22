@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
 import {
-  captureHold,
+  captureHoldInTx,
   grantReferral,
   releaseHold,
   type SqlExecutor,
@@ -153,6 +153,11 @@ export async function applyReferralFirstRenderReward(
   return { rewarded: true, referralId: ref.id }
 }
 
+function completeOutputs(outputs: { preview720Key: string; clean1080Key: string; posterKey?: string }) {
+  return [outputs.preview720Key, outputs.clean1080Key, outputs.posterKey]
+    .every(key => typeof key === 'string' && key.trim())
+}
+
 export async function finalizeRenderSuccess(params: {
   executor: SqlExecutor
   renderId: string
@@ -185,16 +190,19 @@ export async function finalizeRenderSuccess(params: {
   if (!render) throw new Error(`Render not found: ${renderId}`)
   if (render.status === 'ready') return { finalStatus: 'ready' }
 
-  // Capture hold if peaches_cost > 0
-  if (Number(render.peaches_cost) > 0) {
-    await captureHold(executor, renderId, {
-      label: render.scene_title ? `Render: ${render.scene_title}` : 'Render spend',
-    })
-  }
-
+  if (!completeOutputs(outputs)) throw new Error('Missing render outputs')
   const durMs = render.duration_seconds ? Number(render.duration_seconds) * 1000 : null
 
-  await executor.transaction(async tx => {
+  const delivered = await executor.transaction(async tx => {
+    const locked = await tx.query<{ status: RenderStatus }>(
+      'select status from public.renders where id = $1 for update', [renderId],
+    )
+    if (locked.rows[0]?.status === 'ready') return false
+    if (Number(render.peaches_cost) > 0) {
+      await captureHoldInTx(tx, renderId, {
+        label: render.scene_title ? `Render: ${render.scene_title}` : 'Render spend',
+      })
+    }
     const outRows: Array<{
       kind: 'preview_720' | 'clean_1080' | 'poster'
       key: string
@@ -273,9 +281,10 @@ export async function finalizeRenderSuccess(params: {
       event: 'render_completed',
       props: { renderId, peachesCost: Number(render.peaches_cost) },
     })
+    return true
   })
 
-  await applyReferralFirstRenderReward(executor, render.user_id, renderId)
+  if (delivered) await applyReferralFirstRenderReward(executor, render.user_id, renderId)
   return { finalStatus: 'ready' }
 }
 
@@ -408,6 +417,7 @@ export async function orchestrateRender(params: {
             repoRoot: params.repoRoot,
           })
         : {
+            metadata: { actor_count: 1 },
             templateSlug: 'beta-explicit-solo',
             duration: '5s' as const,
             videoKey: 'templates/beta-explicit-solo/5s/video.mp4',
@@ -425,19 +435,26 @@ export async function orchestrateRender(params: {
        order by ri.role asc`,
       [renderId],
     )
-    const photoKeys = inRes.rows
-      .map(r => r.processed_key ?? r.original_key)
-      .filter((k): k is string => Boolean(k))
+    const actorCount = templateInfo.metadata.actor_count
+    if (render.source === 'scene' && inRes.rows.length !== actorCount) {
+      throw new Error('Missing or extra photo slots')
+    }
+    const photoKeys = inRes.rows.map((row, index) => {
+      const key = row.processed_key?.trim() || row.original_key?.trim()
+      if (row.role !== `reference_${index + 1}` || !key) throw new Error('Invalid ordered photo slot')
+      return key
+    })
     const canSign = Boolean(params.r2 || isR2Configured())
     const storage = canSign ? (params.r2 ?? getR2Storage()) : null
     const photos = await Promise.all(
       photoKeys.map(async key => {
-        if (!storage) return key
-        try {
-          return (await storage.createPresignedGetUrl({ bucket: 'uploads', key })).url
-        } catch {
+        if (!storage) {
+          if (provider.name === 'runpod') throw new Error('Worker storage unavailable')
           return key
         }
+        return (await storage.createPresignedGetUrl({
+          bucket: 'uploads', key, expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+        })).url
       }),
     )
 
@@ -516,13 +533,15 @@ export async function orchestrateRender(params: {
             expiresIn: PRESIGN_WORKER_TTL_SECONDS,
           })
         ).url
-      } catch {
+      } catch (error) {
+        if (provider.name === 'runpod') throw error
         // Leave undefined when running against a minimal mock storage in unit tests
       }
     }
 
     const submitted = await provider.submit({
       renderId,
+      actorCount,
       templateSlug: templateInfo.templateSlug,
       duration: templateInfo.duration,
       templateVideoPath: templateInfo.videoKey,
@@ -560,7 +579,20 @@ export async function orchestrateRender(params: {
       }),
     )
 
-    let pollRes = await provider.poll(submitted.jobId)
+    const deadline = Date.now() + budget.totalTimeoutSeconds * 1000
+    const poll = async () => {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) throw new Error('Provider deadline exceeded')
+      const signal = AbortSignal.timeout(remaining)
+      const result = await Promise.race([
+        provider.poll(submitted.jobId, signal),
+        new Promise<never>((_, reject) => signal.addEventListener('abort',
+          () => reject(new Error('Provider deadline exceeded')), { once: true })),
+      ])
+      if (Date.now() >= deadline) throw new Error('Provider deadline exceeded')
+      return result
+    }
+    let pollRes = await poll()
     let polls = 0
     while ((pollRes.status === 'queued' || pollRes.status === 'running') && polls < maxPolls) {
       polls++
@@ -575,11 +607,11 @@ export async function orchestrateRender(params: {
           allowSameStatusProgress: true,
         }),
       )
-      if (pollIntervalMs > 0) await sleep(pollIntervalMs)
-      pollRes = await provider.poll(submitted.jobId)
+      if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
+      pollRes = await poll()
     }
 
-    if (pollRes.status !== 'succeeded' || !pollRes.outputs) {
+    if (pollRes.status !== 'succeeded' || !pollRes.outputs || !completeOutputs(pollRes.outputs)) {
       await finalizeRenderFailure({
         executor,
         renderId,
@@ -587,6 +619,20 @@ export async function orchestrateRender(params: {
         errorMessage: pollRes.error ?? 'Render provider timed out or failed.',
       })
       return { status: 'failed' }
+    }
+
+    if (provider.name === 'runpod') {
+      if (!storage) throw new Error('Missing output storage')
+      const out = pollRes.outputs
+      for (const [expected, actual, bytes] of [
+        [preview720Key, out.preview720Key, out.bytes?.preview720],
+        [clean1080Key, out.clean1080Key, out.bytes?.clean1080],
+        [posterKey, out.posterKey, out.bytes?.poster],
+      ] as const) {
+        if (expected !== actual || !bytes || bytes <= 0) throw new Error('Invalid worker delivery')
+        const head = await storage.head({ bucket: 'renders', key: expected })
+        if (!head.exists || head.contentLength !== bytes) throw new Error('R2 output length mismatch')
+      }
     }
 
     // Stage 3: postprocessing (80 -> 92)
@@ -663,7 +709,7 @@ export async function handleProviderWebhook(params: {
   const row = res.rows[0]
   if (!row) return { handled: false }
 
-  if (params.status === 'succeeded' && params.outputs) {
+  if (params.status === 'succeeded' && params.outputs && completeOutputs(params.outputs)) {
     await finalizeRenderSuccess({
       executor: params.executor,
       renderId: row.id,

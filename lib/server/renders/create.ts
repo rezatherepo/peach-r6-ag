@@ -327,6 +327,7 @@ export async function createRenderJob(params: {
 
     // Validate owned, ready, consented photos + wire validateSwapPhotos() for scene renders
     const loadedPhotos: PhotoDbRow[] = []
+    // Preserve submitted slot order through validation and reference_N insertion.
     for (const pid of input.photoIds) {
       const pRes = await tx.query<PhotoDbRow>(
         `select id, user_id, status, face_count, reject_reason, quality_score, face_box, consent_confirmed_at

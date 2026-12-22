@@ -9,6 +9,7 @@ vi.mock('server-only', () => ({}))
 import { buildCatalogSeedSql } from '@/lib/db/seed'
 import { createPgliteExecutor, grantPurchase, type SqlExecutor } from '@/lib/server/ledger'
 import {
+  RealSwapProvider,
   buildRunpodSubmitPayload,
   getPollBudget,
   lockedSwapDefaultsForActors,
@@ -62,10 +63,11 @@ describe('Provider contract v2 & timeout safety', () => {
     expect(lockedSwapDefaultsForActors(2).mode).toBe('mask_first')
     expect(lockedSwapDefaultsForActors(3).mode).toBe('mask_first')
 
-    const payload = buildRunpodSubmitPayload({
+    const job = {
+      actorCount: 2,
       renderId: 'r-123',
       templateSlug: 'beta-duo',
-      duration: '5s',
+      duration: '5s' as const,
       templateVideoPath: 'templates/beta-duo/5s/video.mp4',
       metadataPath: 'templates/beta-duo/5s/metadata.json',
       maskPaths: ['templates/beta-duo/5s/masks/actor_1.mp4', 'templates/beta-duo/5s/masks/actor_2.mp4'],
@@ -74,7 +76,7 @@ describe('Provider contract v2 & timeout safety', () => {
       maskUrls: ['https://r2.example/get/m1', 'https://r2.example/get/m2'],
       audioUrl: null,
       photos: ['https://r2.example/get/p1', 'https://r2.example/get/p2'],
-      quality: '720p',
+      quality: '720p' as const,
       outputs: {
         preview720Key: 'renders/r-123/preview_720.mp4',
         clean1080Key: 'renders/r-123/clean_1080.mp4',
@@ -83,8 +85,11 @@ describe('Provider contract v2 & timeout safety', () => {
         clean1080PutUrl: 'https://r2.example/put/1080',
         posterPutUrl: 'https://r2.example/put/poster',
       },
-    })
-
+    }
+    for (const photos of [job.photos.slice(1), [...job.photos, 'third']]) {
+      expect(() => buildRunpodSubmitPayload({ ...job, photos })).toThrow(/count/)
+    }
+    const payload = buildRunpodSubmitPayload(job)
     expect(payload.input.contract_version).toBe(2)
     expect(payload.input.produce_both_masters).toBe(true)
     expect(payload.input.upscale_path).toBe('path_e_real_esrgan_x2')
@@ -100,6 +105,23 @@ describe('Provider contract v2 & timeout safety', () => {
       poster: 'https://r2.example/put/poster',
     })
     expect(payload.input.mask_urls).toHaveLength(2)
+  })
+
+  it('fails incomplete completions and budgets a bounded poll window', async () => {
+    const provider = new RealSwapProvider({ apiKey: 'test', endpointId: 'test' })
+    try {
+      vi.stubEnv('PIPELINE_POLL_MS', undefined)
+      vi.stubEnv('PIPELINE_MAX_POLLS', undefined)
+      expect(getPollBudget('runpod')).toEqual({ maxPolls: 360, pollIntervalMs: 3000, totalTimeoutSeconds: 1200 })
+      const keys = { preview_720_key: 'p', clean_1080_key: 'c', poster_key: 'x' }
+      for (const k of Object.keys(keys)) {
+        vi.stubGlobal('fetch', async () => Response.json({ status: 'COMPLETED', output: { ...keys, [k]: ' ' } }))
+        expect((await provider.poll('fixture')).status).toBe('failed')
+      }
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    }
   })
 
   it('reaper respects healthy in-progress runpod render within poll budget and fails genuinely stuck one', async () => {

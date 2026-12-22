@@ -166,6 +166,50 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     }
   })
 
+  it.each(['slot', 'outputs', 'deadline', 'replay'])('protects paid render against %s', async scenario => {
+    const userId = await makeUser(db, 'studio')
+    await db.query('update public.profiles set free_trial_used = true where id=$1', [userId])
+    await grantPurchase(executor, { userId, amount: 1000, label: 'pack', providerPaymentId: randomUUID() })
+    const photoIds = [await makeReadyPhoto(db, userId), await makeReadyPhoto(db, userId)]
+    const { renderId, peachesCost } = await createRenderJob({ executor, userId,
+      input: { source: 'scene', sceneSlug: 'somewhere-together', durationSeconds: 5, quality: '720p',
+        photoIds, emailMeWhenReady: false, idempotencyKey: randomUUID() } })
+    expect(peachesCost).toBeGreaterThan(0)
+    if (scenario === 'slot') {
+      await db.query("delete from public.render_inputs where render_id=$1 and role='reference_1'", [renderId])
+    }
+    const submit = vi.fn<SwapProvider['submit']>(async () => ({ jobId: randomUUID() }))
+    const provider: SwapProvider = { name: 'mock', submit, async poll() {
+      if (scenario === 'deadline') vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3600000)
+      return { status: 'succeeded', outputs: { preview720Key: 'p', clean1080Key: 'c',
+        posterKey: scenario === 'outputs' ? ' ' : 'x' } }
+    } }
+    const r2 = {
+      head: vi.fn(), getBuffer: vi.fn(),
+      createPresignedGetUrl: vi.fn(async ({ key, bucket, expiresIn }) => ({ key, bucket, expiresIn, url: 'https://test/' + key })),
+      createPresignedPutUrl: vi.fn(async ({ key, bucket, expiresIn }) => ({ key, bucket, expiresIn, url: 'https://test/' + key })),
+    }
+    const call = () => orchestrateRender({ executor, renderId, provider, r2 })
+    const success = scenario === 'replay'
+    try {
+      expect((await call()).status).toBe(success ? 'ready' : 'failed')
+    } finally {
+      vi.restoreAllMocks()
+    }
+    expect((await call()).status).toBe('skipped')
+    expect(submit).toHaveBeenCalledTimes(scenario === 'slot' ? 0 : 1)
+    if (success) {
+      expect(submit.mock.calls[0][0].photos).toEqual(photoIds.map(p => `https://test/uploads/${userId}/${p}/processed.webp`))
+      expect(r2.createPresignedGetUrl.mock.calls.filter(([x]) => x.bucket === 'uploads')
+        .map(([x]) => x.expiresIn)).toEqual([1800, 1800])
+    }
+    expect((await reconcile(executor, userId)).balance).toBe(1000 - (success ? peachesCost : 0))
+    expect((await db.query("select id from public.notifications where href=$1 and type='render_ready'", [`/jobs/${renderId}`])).rows)
+      .toHaveLength(success ? 1 : 0)
+    expect((await db.query("select id from public.peach_ledger where user_id=$1 and type='render_spend'", [userId])).rows)
+      .toHaveLength(success ? 1 : 0)
+  })
+
   it('enforces state-machine transitions and stage progress weights', () => {
     expect(canTransition('queued', 'preprocessing')).toBe(true)
     expect(canTransition('preprocessing', 'rendering')).toBe(true)

@@ -89,7 +89,7 @@ export async function getBoss(options?: { connectionString?: string }): Promise<
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {
   const runpodBudget = getPollBudget('runpod')
-  const renderExpireSeconds = Math.max(900, runpodBudget.totalTimeoutSeconds + 120)
+  const renderExpireSeconds = Math.max(1320, runpodBudget.totalTimeoutSeconds + 120)
   const queueDefs: Array<{ name: string; retryLimit: number; retryDelay: number; retryBackoff: boolean; expireInSeconds?: number; deadLetter?: string }> = [
     { name: QUEUES.DEAD_LETTER, retryLimit: 0, retryDelay: 0, retryBackoff: false },
     { name: QUEUES.RENDER_ORCHESTRATE, retryLimit: 3, retryDelay: 5, retryBackoff: true, expireInSeconds: renderExpireSeconds, deadLetter: QUEUES.DEAD_LETTER },
@@ -111,6 +111,8 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
 }
 
 export async function registerSchedules(boss: PgBoss): Promise<void> {
+  // createQueue leaves an existing queue's old expiry in place.
+  await boss.updateQueue(QUEUES.RENDER_ORCHESTRATE, { expireInSeconds: renderExpireSeconds })
   await boss.schedule(QUEUES.RENDER_REAPER, '* * * * *', {})
   await boss.schedule(QUEUES.LEDGER_EXPIRE, '0 * * * *', {})
   await boss.schedule(QUEUES.RECONCILE_DAILY, '0 3 * * *', {})

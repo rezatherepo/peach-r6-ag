@@ -47,6 +47,7 @@ export interface SwapOutputTargets {
 /** Provider Contract v2: presigned GET inputs + presigned PUT outputs. */
 export interface SwapJobInput {
   renderId: string
+  actorCount: number
   templateSlug: string
   duration: TemplateDuration
   templateVideoPath: string
@@ -85,7 +86,7 @@ export interface SwapPollResult {
 export interface SwapProvider {
   readonly name: string
   submit(job: SwapJobInput): Promise<{ jobId: string }>
-  poll(jobId: string): Promise<SwapPollResult>
+  poll(jobId: string, signal?: AbortSignal): Promise<SwapPollResult>
 }
 
 export function renderPreview720Key(renderId: string): string {
@@ -105,7 +106,7 @@ export function getPollBudget(providerName: string): {
   maxPolls: number
   totalTimeoutSeconds: number
 } {
-  if (providerName === 'mock' || process.env.PIPELINE_MOCK === 'true') {
+  if (providerName === 'mock') {
     const mockMs = Math.max(0, Number(process.env.PIPELINE_MOCK_MS ?? 10000) || 10000)
     const pollIntervalMs = Math.max(100, Math.round(mockMs / 8))
     const maxPolls = 120
@@ -116,7 +117,7 @@ export function getPollBudget(providerName: string): {
     }
   }
   const pollIntervalMs = Math.max(500, Number(process.env.PIPELINE_POLL_MS ?? 3000) || 3000)
-  const maxPolls = Math.max(1, Number(process.env.PIPELINE_MAX_POLLS ?? 200) || 200)
+  const maxPolls = Math.max(1, Number(process.env.PIPELINE_MAX_POLLS ?? 360) || 360)
   const totalTimeoutSeconds = Math.ceil((pollIntervalMs * maxPolls) / 1000) + 120
   return { pollIntervalMs, maxPolls, totalTimeoutSeconds }
 }
@@ -126,6 +127,15 @@ export function getPollBudget(providerName: string): {
  * documented verbatim in `docs/plan/GATE5-SERVERLESS-CONTRACT.md`.
  */
 export function buildRunpodSubmitPayload(job: SwapJobInput) {
+  if (![1, 2, 3].includes(job.actorCount) || job.photos.length !== job.actorCount ||
+      job.maskPaths.length !== job.actorCount || job.maskUrls?.length !== job.actorCount ||
+      job.photos.some(url => !url.trim())) {
+    throw new Error('Photo and mask counts must match the template actor count')
+  }
+  if (![job.templateVideoUrl, job.metadataUrl, ...job.maskUrls, job.outputs?.preview720PutUrl,
+    job.outputs?.clean1080PutUrl, job.outputs?.posterPutUrl].every(url => url?.trim())) {
+    throw new Error('Missing signed worker URL')
+  }
   const defaults = job.defaults ?? lockedSwapDefaultsForActors(Math.max(1, job.photos.length))
   const out = job.outputs ?? {
     preview720Key: renderPreview720Key(job.renderId),
@@ -355,7 +365,7 @@ export class MockSwapProvider implements SwapProvider {
           outputs: {
             preview720Key: previewKey,
             clean1080Key: cleanKey,
-            posterKey: bytesPoster > 0 ? posterKey : undefined,
+            posterKey: this.skipR2 || bytesPoster > 0 ? posterKey : undefined,
             audioKey,
             bytes: {
               preview720: bytes720 || undefined,
@@ -420,11 +430,11 @@ export class RealSwapProvider implements SwapProvider {
     return { jobId: data.id }
   }
 
-  async poll(jobId: string): Promise<SwapPollResult> {
+  async poll(jobId: string, signal?: AbortSignal): Promise<SwapPollResult> {
     this.assertConfigured()
     const res = await fetch(
       `https://api.runpod.ai/v2/${encodeURIComponent(this.endpointId)}/status/${encodeURIComponent(jobId)}`,
-      { headers: { Authorization: `Bearer ${this.apiKey}` } },
+      { signal, headers: { Authorization: `Bearer ${this.apiKey}` } },
     )
     if (!res.ok) {
       return { status: 'failed', error: `Runpod status failed (${res.status})` }
@@ -433,6 +443,7 @@ export class RealSwapProvider implements SwapProvider {
       status?: string
       error?: string
       output?: {
+        output_bytes?: { preview_720: number; clean_1080: number; poster: number }
         preview_720_key?: string
         clean_1080_key?: string
         poster_key?: string
@@ -447,12 +458,21 @@ export class RealSwapProvider implements SwapProvider {
       case 'IN_PROGRESS':
         return { status: 'running' }
       case 'COMPLETED':
+        if (![data.output?.preview_720_key, data.output?.clean_1080_key, data.output?.poster_key]
+          .every(key => typeof key === 'string' && key.trim())) {
+          return { status: 'failed', error: 'Incomplete worker outputs' }
+        }
         return {
           status: 'succeeded',
           outputs: {
             preview720Key: data.output?.preview_720_key ?? '',
             clean1080Key: data.output?.clean_1080_key ?? '',
             posterKey: data.output?.poster_key,
+            bytes: {
+              preview720: data.output?.output_bytes?.preview_720,
+              clean1080: data.output?.output_bytes?.clean_1080,
+              poster: data.output?.output_bytes?.poster,
+            },
           },
           costUsd: data.output?.cost_usd,
           wallS: data.output?.wall_s,

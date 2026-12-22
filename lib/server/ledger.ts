@@ -592,51 +592,57 @@ export async function captureHold(
   renderId: string,
   options: { label?: string; idempotencyKey?: string } = {},
 ): Promise<{ hold: HoldRecord; ledgerEntry: LedgerRecord; balance: number; replayed: boolean }> {
-  const ownerRes = await executor.query<{ user_id: string }>('select user_id from public.peach_holds where render_id = $1 limit 1', [renderId])
+  return executor.transaction(tx => captureHoldInTx(tx, renderId, options))
+}
+
+export async function captureHoldInTx(
+  tx: SqlQueryClient,
+  renderId: string,
+  options: { label?: string; idempotencyKey?: string } = {},
+) {
+  const ownerRes = await tx.query<{ user_id: string }>('select user_id from public.peach_holds where render_id = $1 limit 1', [renderId])
   const userId = ownerRes.rows[0]?.user_id
   if (!userId) throw new HoldNotFoundError(renderId)
 
   const captureKey = options.idempotencyKey ?? `render:${renderId}:capture`
   const label = options.label ?? 'Render spend'
 
-  return executor.transaction(async tx => {
-    const currentBalance = await lockUserAndBalance(tx, userId)
-    const holdRes = await tx.query<RawHoldRow>('select * from public.peach_holds where render_id = $1 for update', [renderId])
-    const hold = holdRes.rows[0] ? mapHoldRow(holdRes.rows[0]) : null
-    if (!hold) throw new HoldNotFoundError(renderId)
+  const currentBalance = await lockUserAndBalance(tx, userId)
+  const holdRes = await tx.query<RawHoldRow>('select * from public.peach_holds where render_id = $1 for update', [renderId])
+  const hold = holdRes.rows[0] ? mapHoldRow(holdRes.rows[0]) : null
+  if (!hold) throw new HoldNotFoundError(renderId)
 
-    const existingLedger = await findLedgerByKey(tx, captureKey)
-    if (hold.status === 'captured' && existingLedger) {
-      return { hold, ledgerEntry: existingLedger, balance: currentBalance, replayed: true }
-    }
-    if (hold.status !== 'held') {
-      throw new InvalidHoldStateError(`Cannot capture hold for render ${renderId} in state ${hold.status}`)
-    }
+  const existingLedger = await findLedgerByKey(tx, captureKey)
+  if (hold.status === 'captured' && existingLedger) {
+    return { hold, ledgerEntry: existingLedger, balance: currentBalance, replayed: true }
+  }
+  if (hold.status !== 'held') {
+    throw new InvalidHoldStateError(`Cannot capture hold for render ${renderId} in state ${hold.status}`)
+  }
 
-    const insertedLedger = await tx.query<RawLedgerRow>(
-      `insert into public.peach_ledger
-        (user_id, type, amount, balance_after, label, reference_type, reference_id, idempotency_key)
-       values ($1, 'render_spend', $2, $3, $4, 'render', $5, $6)
-       returning *`,
-      [userId, -hold.amount, currentBalance, label, renderId, captureKey],
-    )
-    const ledgerEntry = mapLedgerRow(insertedLedger.rows[0])
+  const insertedLedger = await tx.query<RawLedgerRow>(
+    `insert into public.peach_ledger
+      (user_id, type, amount, balance_after, label, reference_type, reference_id, idempotency_key)
+     values ($1, 'render_spend', $2, $3, $4, 'render', $5, $6)
+     returning *`,
+    [userId, -hold.amount, currentBalance, label, renderId, captureKey],
+  )
+  const ledgerEntry = mapLedgerRow(insertedLedger.rows[0])
 
-    const updatedHold = await tx.query<RawHoldRow>(
-      `update public.peach_holds
-       set status = 'captured', ledger_capture_id = $2, resolved_at = now()
-       where id = $1
-       returning *`,
-      [hold.id, ledgerEntry.id],
-    )
+  const updatedHold = await tx.query<RawHoldRow>(
+    `update public.peach_holds
+     set status = 'captured', ledger_capture_id = $2, resolved_at = now()
+     where id = $1
+     returning *`,
+    [hold.id, ledgerEntry.id],
+  )
 
-    return {
-      hold: mapHoldRow(updatedHold.rows[0]),
-      ledgerEntry,
-      balance: currentBalance,
-      replayed: false,
-    }
-  })
+  return {
+    hold: mapHoldRow(updatedHold.rows[0]),
+    ledgerEntry,
+    balance: currentBalance,
+    replayed: false,
+  }
 }
 
 export async function releaseHoldInTx(

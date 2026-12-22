@@ -12,8 +12,8 @@ export async function runRenderReaper(
   options?: { timeoutSeconds?: number; now?: Date },
 ): Promise<{ reaped: number; renderIds: string[] }> {
   const runpodBudget = getPollBudget('runpod')
-  const envTimeout = Number(process.env.RENDER_TIMEOUT_SECONDS ?? 900)
-  const defaultTimeout = Math.max(envTimeout, runpodBudget.totalTimeoutSeconds + 120)
+  const envTimeout = Number(process.env.RENDER_TIMEOUT_SECONDS ?? 1320)
+  const defaultTimeout = Math.max(1320, envTimeout, runpodBudget.totalTimeoutSeconds + 120)
   const timeoutSeconds = options?.timeoutSeconds ?? defaultTimeout
   const cutoffIso = new Date((options?.now ?? new Date()).getTime() - timeoutSeconds * 1000).toISOString()
 

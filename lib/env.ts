@@ -76,11 +76,11 @@ const serverSchema = z.object({
 
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
   WORKER_HEARTBEAT_SECONDS: z.coerce.number().int().positive().default(30),
-  RENDER_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(900),
+  RENDER_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(1320),
   PIPELINE_MOCK: z.enum(['true', 'false']).default('false'),
   PIPELINE_MOCK_MS: z.coerce.number().int().nonnegative().default(10000),
   PIPELINE_POLL_MS: z.coerce.number().int().positive().default(3000),
-  PIPELINE_MAX_POLLS: z.coerce.number().int().positive().default(200),
+  PIPELINE_MAX_POLLS: z.coerce.number().int().positive().default(360),
   FFMPEG_PATH: z.string().optional(),
   FFPROBE_PATH: z.string().optional(),
   COMFY_URL: z.string().optional(),
