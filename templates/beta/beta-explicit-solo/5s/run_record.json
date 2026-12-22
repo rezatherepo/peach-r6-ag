@@ -1,0 +1,16 @@
+{
+  "clip": "beta-explicit-solo_5s",
+  "slug": "beta-explicit-solo",
+  "duration": 5,
+  "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+  "prompt_id": "9594f298-9b9c-4b9f-bdde-2c6dbece50f9",
+  "seed": 1101,
+  "prompt_text": "Nude young woman sitting on a sofa, smiling at the camera, subtle natural movements, gentle breathing, hair moving slightly, one hand resting on her thigh, soft window light, cinematic, photorealistic, 24fps.",
+  "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+  "resolution": "720x1280",
+  "fps": 24,
+  "start_image": "templates/gate2/start/explicit-start-20261222-052228.png",
+  "wall_s": 315.95,
+  "cost_usd": 0.2361,
+  "output_video": "/workspace/peach-b1/templates/beta/beta-explicit-solo/5s/video.mp4"
+}

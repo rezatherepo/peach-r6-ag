@@ -1,0 +1,833 @@
+{
+  "gate": "Gate 4 \u2014 Beta batch v0",
+  "pod": {
+    "id": "8fw156b5pznxvk",
+    "name": "peach-gate4",
+    "cloud": "SECURE",
+    "datacenter": "EU-RO-1",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition (96 GB)",
+    "gpu_hourly_usd": 2.69,
+    "total_hourly_usd_with_disk": 2.719,
+    "deleted": true,
+    "pod_list_after_delete": [],
+    "current_spend_per_hr_after_delete": 0
+  },
+  "budget": {
+    "starting_balance_usd": 2.5052,
+    "final_balance_usd": 0.8912,
+    "total_gate4_spend_usd": 1.614,
+    "cap_usd": 2.5,
+    "balance_floor_usd": 0.6,
+    "cap_ok": true,
+    "floor_ok": true
+  },
+  "pilot": {
+    "clip": "beta-explicit-solo_5s",
+    "first_try_pass": true,
+    "script_fix_commit": "df68f3a",
+    "script_fix_note": "No fix needed for 5s pilot. Hardened wan-batch.py before running 8s SVI so segments match by _seg1/_seg2 filename instead of JSON dict order."
+  },
+  "r2": {
+    "bucket": "peach-scenes-public-dev",
+    "object_count": 19,
+    "all_verified_ok": true,
+    "manifest_file": "results/gate4/r2_manifest.json"
+  },
+  "templates": [
+    {
+      "clip": "beta-explicit-solo_5s",
+      "slug": "beta-explicit-solo",
+      "duration": "5s",
+      "status": "COMPLETED",
+      "seed": 1101,
+      "prompt_text": "Nude young woman sitting on a sofa, smiling at the camera, subtle natural movements, gentle breathing, hair moving slightly, one hand resting on her thigh, soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+      "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+      "prompt_id": "9594f298-9b9c-4b9f-bdde-2c6dbece50f9",
+      "wan": {
+        "wall_s": 315.95,
+        "peak_vram_mb": 64901,
+        "cost_usd": 0.2361,
+        "gpu_hourly_usd": 2.69,
+        "resolution": "720x1280",
+        "fps": 24,
+        "frame_count": 121,
+        "duration_seconds": 5.042
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 121,
+        "duration_seconds": 5.042,
+        "actor_count": 1,
+        "authoring_warnings": [],
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 56,
+            "ref_pos": 0,
+            "bbox": [
+              371,
+              243,
+              568,
+              535
+            ],
+            "face_size_px": 197,
+            "gender_guess": "female",
+            "z_order": 0,
+            "mask_video_path": "masks/actor_1.mp4"
+          }
+        ]
+      },
+      "swap": {
+        "mode": "mask_crop",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "startup_ms": 812,
+        "per_actor_ms": [
+          50919
+        ],
+        "total_ms": 59414,
+        "wall_s": 59.41,
+        "fps": 2.04,
+        "peak_disk_mb": 181.7,
+        "peak_vram_mb": 7445,
+        "cost_usd": 0.0444,
+        "audio_md5_before": null,
+        "audio_md5_after": null,
+        "output_video": "results/gate4/beta-explicit-solo_5s_swapped.mp4"
+      },
+      "metrics_720p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6601,
+            "arcface_p10": 0.6526,
+            "orig_actor_sim_mean": 0.1757,
+            "swap_liveness_drop": 0.8243,
+            "flicker_mean": 0.0086
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "path_E_1080p": {
+        "esrgan_s": 51.19,
+        "lanczos_encode_s": 1.71,
+        "wall_s": 52.91,
+        "peak_vram_mb": 6608,
+        "cost_usd": 0.0395,
+        "size_bytes": 2720207,
+        "metrics_1080p": {
+          "actors": [
+            {
+              "actor_id": "actor_1",
+              "arcface_mean": 0.6489,
+              "arcface_p10": 0.6398,
+              "orig_actor_sim_mean": 0.1684,
+              "swap_liveness_drop": 0.8316,
+              "flicker_mean": 0.0106
+            }
+          ],
+          "trio_misrouted_frames": 0
+        },
+        "arcface_deltas": [
+          {
+            "actor_id": "actor_1",
+            "arcface_720p": 0.6601,
+            "arcface_1080p": 0.6489,
+            "delta": -0.0112
+          }
+        ],
+        "output_video": "results/gate4/beta-explicit-solo_5s_pathE_1080p.mp4",
+        "eval_bbox_scaled_1080p": true
+      },
+      "poster_bytes": 73991,
+      "four_up_png": "results/gate4/beta-explicit-solo_5s_4up.png",
+      "audio_status": "pending (silent Wan output; no stereo bed supplied)",
+      "r2_bucket": "peach-scenes-public-dev",
+      "r2_objects": [
+        {
+          "kind": "template_video",
+          "key": "templates/beta-explicit-solo/5s/video.mp4",
+          "bytes": 1497013,
+          "etag": "\"ca3cac08f5ae006baa78c16ff047f61b\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_metadata",
+          "key": "templates/beta-explicit-solo/5s/metadata.json",
+          "bytes": 10106,
+          "etag": "\"53e3a839a72d9ec1fb85fbda5944b304\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "poster",
+          "key": "templates/beta-explicit-solo/5s/poster.jpg",
+          "bytes": 73991,
+          "etag": "\"f02442c343f51d9b48654ce0104d1d76\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_mask",
+          "key": "templates/beta-explicit-solo/5s/masks/actor_1.mp4",
+          "bytes": 84684,
+          "etag": "\"7d536b4846b7e749729f65c18583f3ab\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        }
+      ],
+      "acceptance_bar": {
+        "face_ge_160": true,
+        "face_ge_128_hard_floor": true,
+        "warnings_empty": true,
+        "misrouted_zero": true,
+        "arcface_ge_0_45": true,
+        "drop_ge_0_30": true,
+        "flicker_le_0_05": true,
+        "pass": true,
+        "reasons": []
+      },
+      "visual_note": "Crisp, consistent lighting and identity across all 4 frames."
+    },
+    {
+      "clip": "beta-duo_5s",
+      "slug": "beta-duo",
+      "duration": "5s",
+      "status": "COMPLETED",
+      "seed": 2201,
+      "prompt_text": "Two young women sitting side by side on a sofa, smiling at the camera, subtle head movements, hair moving gently, natural blinking, soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+      "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+      "prompt_id": "dd6e94cc-6b27-4e9a-ae89-04ecf341a8de",
+      "wan": {
+        "wall_s": 192.29,
+        "peak_vram_mb": 64501,
+        "cost_usd": 0.1437,
+        "gpu_hourly_usd": 2.69,
+        "resolution": "720x1280",
+        "fps": 24,
+        "frame_count": 121,
+        "duration_seconds": 5.042
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 121,
+        "duration_seconds": 5.042,
+        "actor_count": 2,
+        "authoring_warnings": [],
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 40,
+            "ref_pos": 0,
+            "bbox": [
+              224,
+              508,
+              419,
+              776
+            ],
+            "face_size_px": 195,
+            "gender_guess": "female",
+            "z_order": 1,
+            "mask_video_path": "masks/actor_1.mp4"
+          },
+          {
+            "actor_id": "actor_2",
+            "ref_frame": 56,
+            "ref_pos": 1,
+            "bbox": [
+              444,
+              501,
+              634,
+              751
+            ],
+            "face_size_px": 190,
+            "gender_guess": "female",
+            "z_order": 0,
+            "mask_video_path": "masks/actor_2.mp4"
+          }
+        ]
+      },
+      "swap": {
+        "mode": "mask_first",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "startup_ms": 731,
+        "per_actor_ms": [
+          24226,
+          22468
+        ],
+        "total_ms": 64254,
+        "wall_s": 64.25,
+        "fps": 1.88,
+        "peak_disk_mb": 152.9,
+        "peak_vram_mb": 8610,
+        "cost_usd": 0.048,
+        "audio_md5_before": null,
+        "audio_md5_after": null,
+        "output_video": "results/gate4/beta-duo_5s_swapped.mp4"
+      },
+      "metrics_720p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6716,
+            "arcface_p10": 0.6569,
+            "orig_actor_sim_mean": 0.1495,
+            "swap_liveness_drop": 0.8505,
+            "flicker_mean": 0.0259
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.7171,
+            "arcface_p10": 0.6999,
+            "orig_actor_sim_mean": 0.0846,
+            "swap_liveness_drop": 0.9154,
+            "flicker_mean": 0.0149
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "path_E_1080p": {
+        "esrgan_s": 50.25,
+        "lanczos_encode_s": 0.91,
+        "wall_s": 51.16,
+        "peak_vram_mb": 7634,
+        "cost_usd": 0.0382,
+        "size_bytes": 2770208,
+        "metrics_1080p": {
+          "actors": [
+            {
+              "actor_id": "actor_1",
+              "arcface_mean": 0.661,
+              "arcface_p10": 0.6463,
+              "orig_actor_sim_mean": 0.1471,
+              "swap_liveness_drop": 0.8529,
+              "flicker_mean": 0.0308
+            },
+            {
+              "actor_id": "actor_2",
+              "arcface_mean": 0.717,
+              "arcface_p10": 0.7005,
+              "orig_actor_sim_mean": 0.0809,
+              "swap_liveness_drop": 0.9191,
+              "flicker_mean": 0.0184
+            }
+          ],
+          "trio_misrouted_frames": 0
+        },
+        "arcface_deltas": [
+          {
+            "actor_id": "actor_1",
+            "arcface_720p": 0.6716,
+            "arcface_1080p": 0.661,
+            "delta": -0.0106
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_720p": 0.7171,
+            "arcface_1080p": 0.717,
+            "delta": -0.0001
+          }
+        ],
+        "output_video": "results/gate4/beta-duo_5s_pathE_1080p.mp4",
+        "eval_bbox_scaled_1080p": true
+      },
+      "poster_bytes": 86583,
+      "four_up_png": "results/gate4/beta-duo_5s_4up.png",
+      "audio_status": "pending (silent Wan output; no stereo bed supplied)",
+      "r2_bucket": "peach-scenes-public-dev",
+      "r2_objects": [
+        {
+          "kind": "template_video",
+          "key": "templates/beta-duo/5s/video.mp4",
+          "bytes": 1842904,
+          "etag": "\"efd09c33ef5122c757f322ce62d51f80\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_metadata",
+          "key": "templates/beta-duo/5s/metadata.json",
+          "bytes": 19937,
+          "etag": "\"c48b399c68d5a4b5dd1129b7eab3dcc1\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "poster",
+          "key": "templates/beta-duo/5s/poster.jpg",
+          "bytes": 86583,
+          "etag": "\"e7b07d186343ea197fb391442278f4c0\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_mask",
+          "key": "templates/beta-duo/5s/masks/actor_1.mp4",
+          "bytes": 89196,
+          "etag": "\"cd7b156d6650b866ddc9a315c01d9cf7\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_mask",
+          "key": "templates/beta-duo/5s/masks/actor_2.mp4",
+          "bytes": 90672,
+          "etag": "\"fffd04965422f8f48f5fc2ec413cef8d\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        }
+      ],
+      "acceptance_bar": {
+        "face_ge_160": true,
+        "face_ge_128_hard_floor": true,
+        "warnings_empty": true,
+        "misrouted_zero": true,
+        "arcface_ge_0_45": true,
+        "drop_ge_0_30": true,
+        "flicker_le_0_05": true,
+        "pass": true,
+        "reasons": []
+      },
+      "visual_note": "Both identities track cleanly across smiles and head turns; zero bleed or haloing."
+    },
+    {
+      "clip": "beta-trio_5s",
+      "slug": "beta-trio",
+      "duration": "5s",
+      "status": "COMPLETED",
+      "seed": 3301,
+      "prompt_text": "Three young women sitting side by side on a sofa, all looking at the camera, smiling, subtle natural movements, hair moving gently, soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated",
+      "workflow_file": "templates/gate2/workflows/wan22_5s_i2v_a14b_4step.json",
+      "prompt_id": "6a3ee082-70ac-4fec-87df-5ab07b596d63",
+      "wan": {
+        "wall_s": 192.32,
+        "peak_vram_mb": 64501,
+        "cost_usd": 0.1437,
+        "gpu_hourly_usd": 2.69,
+        "resolution": "720x1280",
+        "fps": 24,
+        "frame_count": 121,
+        "duration_seconds": 5.042
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 121,
+        "duration_seconds": 5.042,
+        "actor_count": 3,
+        "authoring_warnings": [],
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 112,
+            "ref_pos": 0,
+            "bbox": [
+              104,
+              461,
+              276,
+              700
+            ],
+            "face_size_px": 172,
+            "gender_guess": "female",
+            "z_order": 2,
+            "mask_video_path": "masks/actor_1.mp4"
+          },
+          {
+            "actor_id": "actor_2",
+            "ref_frame": 84,
+            "ref_pos": 1,
+            "bbox": [
+              361,
+              497,
+              519,
+              729
+            ],
+            "face_size_px": 158,
+            "gender_guess": "female",
+            "z_order": 0,
+            "mask_video_path": "masks/actor_2.mp4"
+          },
+          {
+            "actor_id": "actor_3",
+            "ref_frame": 112,
+            "ref_pos": 2,
+            "bbox": [
+              466,
+              474,
+              632,
+              713
+            ],
+            "face_size_px": 166,
+            "gender_guess": "female",
+            "z_order": 1,
+            "mask_video_path": "masks/actor_3.mp4"
+          }
+        ]
+      },
+      "swap": {
+        "mode": "mask_first",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "startup_ms": 723,
+        "per_actor_ms": [
+          22600,
+          22034,
+          21783
+        ],
+        "total_ms": 91622,
+        "wall_s": 91.62,
+        "fps": 1.32,
+        "peak_disk_mb": 153.4,
+        "peak_vram_mb": 8618,
+        "cost_usd": 0.0685,
+        "audio_md5_before": null,
+        "audio_md5_after": null,
+        "output_video": "results/gate4/beta-trio_5s_swapped.mp4"
+      },
+      "metrics_720p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6497,
+            "arcface_p10": 0.633,
+            "orig_actor_sim_mean": 0.2827,
+            "swap_liveness_drop": 0.7173,
+            "flicker_mean": 0.0165
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_mean": 0.7375,
+            "arcface_p10": 0.7259,
+            "orig_actor_sim_mean": 0.2959,
+            "swap_liveness_drop": 0.7041,
+            "flicker_mean": 0.0227
+          },
+          {
+            "actor_id": "actor_3",
+            "arcface_mean": 0.6373,
+            "arcface_p10": 0.6259,
+            "orig_actor_sim_mean": 0.1514,
+            "swap_liveness_drop": 0.8486,
+            "flicker_mean": 0.0171
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "path_E_1080p": {
+        "esrgan_s": 49.77,
+        "lanczos_encode_s": 0.86,
+        "wall_s": 50.63,
+        "peak_vram_mb": 6608,
+        "cost_usd": 0.0378,
+        "size_bytes": 3499434,
+        "metrics_1080p": {
+          "actors": [
+            {
+              "actor_id": "actor_1",
+              "arcface_mean": 0.6406,
+              "arcface_p10": 0.6222,
+              "orig_actor_sim_mean": 0.2762,
+              "swap_liveness_drop": 0.7238,
+              "flicker_mean": 0.0205
+            },
+            {
+              "actor_id": "actor_2",
+              "arcface_mean": 0.7207,
+              "arcface_p10": 0.7041,
+              "orig_actor_sim_mean": 0.2989,
+              "swap_liveness_drop": 0.7011,
+              "flicker_mean": 0.0287
+            },
+            {
+              "actor_id": "actor_3",
+              "arcface_mean": 0.632,
+              "arcface_p10": 0.6183,
+              "orig_actor_sim_mean": 0.1469,
+              "swap_liveness_drop": 0.8531,
+              "flicker_mean": 0.0203
+            }
+          ],
+          "trio_misrouted_frames": 0
+        },
+        "arcface_deltas": [
+          {
+            "actor_id": "actor_1",
+            "arcface_720p": 0.6497,
+            "arcface_1080p": 0.6406,
+            "delta": -0.0091
+          },
+          {
+            "actor_id": "actor_2",
+            "arcface_720p": 0.7375,
+            "arcface_1080p": 0.7207,
+            "delta": -0.0168
+          },
+          {
+            "actor_id": "actor_3",
+            "arcface_720p": 0.6373,
+            "arcface_1080p": 0.632,
+            "delta": -0.0053
+          }
+        ],
+        "output_video": "results/gate4/beta-trio_5s_pathE_1080p.mp4",
+        "eval_bbox_scaled_1080p": true
+      },
+      "poster_bytes": 89824,
+      "four_up_png": "results/gate4/beta-trio_5s_4up.png",
+      "audio_status": "pending (silent Wan output; no stereo bed supplied)",
+      "r2_bucket": "peach-scenes-public-dev",
+      "r2_objects": [
+        {
+          "kind": "template_video",
+          "key": "templates/beta-trio/5s/video.mp4",
+          "bytes": 2470731,
+          "etag": "\"5293d86fa34ff0be94be491a59e8a521\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_metadata",
+          "key": "templates/beta-trio/5s/metadata.json",
+          "bytes": 29800,
+          "etag": "\"a4ead3bed13829de5fc1e8bba865c411\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "poster",
+          "key": "templates/beta-trio/5s/poster.jpg",
+          "bytes": 89824,
+          "etag": "\"13461fb21c8dbfdb13f53cf92442fa43\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_mask",
+          "key": "templates/beta-trio/5s/masks/actor_1.mp4",
+          "bytes": 58748,
+          "etag": "\"0a4ee7da1074bf4bd14c0081a5d64bdd\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_mask",
+          "key": "templates/beta-trio/5s/masks/actor_2.mp4",
+          "bytes": 67162,
+          "etag": "\"5158096bfb6769953a76042f247c0b3e\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_mask",
+          "key": "templates/beta-trio/5s/masks/actor_3.mp4",
+          "bytes": 68764,
+          "etag": "\"9a69068be2ad699e75353339489c49de\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        }
+      ],
+      "acceptance_bar": {
+        "face_ge_160": false,
+        "face_ge_128_hard_floor": true,
+        "warnings_empty": true,
+        "misrouted_zero": true,
+        "arcface_ge_0_45": true,
+        "drop_ge_0_30": true,
+        "flicker_le_0_05": true,
+        "pass": false,
+        "reasons": [
+          "face_size_px < 160 (actor_2=158px; hard floor is 128px)"
+        ]
+      },
+      "visual_note": "All 3 identities stay cleanly separated and locked across all 4 frames; zero misrouting."
+    },
+    {
+      "clip": "beta-explicit-solo_8s",
+      "slug": "beta-explicit-solo",
+      "duration": "8s",
+      "status": "COMPLETED",
+      "seed": 1102,
+      "prompt_text": "Nude young woman sitting calmly on a sofa, steady soft smile at the camera, continuous gentle breathing, minimal natural head sway, hair resting softly, one hand steady on her thigh, consistent soft window light, cinematic, photorealistic, 24fps.",
+      "negative": "blurry, distorted, deformed face, extra limbs, low quality, static, watermark, text, jpeg artifacts, worst quality, oversaturated, mutated, sudden movement, scene cut",
+      "workflow_file": "templates/gate2/workflows/wan22_8s_svi_v2_pro.json",
+      "prompt_id": "27acb9ae-c2fc-4431-b8ad-8ed576d61de4",
+      "wan": {
+        "wall_s": 300.52,
+        "peak_vram_mb": 65396,
+        "cost_usd": 0.2246,
+        "gpu_hourly_usd": 2.69,
+        "resolution": "720x1280",
+        "fps": 24,
+        "frame_count": 193,
+        "duration_seconds": 8.042
+      },
+      "author": {
+        "width": 720,
+        "height": 1280,
+        "fps": 24.0,
+        "frame_count": 193,
+        "duration_seconds": 8.042,
+        "actor_count": 1,
+        "authoring_warnings": [],
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "ref_frame": 0,
+            "ref_pos": 0,
+            "bbox": [
+              294,
+              199,
+              491,
+              487
+            ],
+            "face_size_px": 197,
+            "gender_guess": "female",
+            "z_order": 0,
+            "mask_video_path": "masks/actor_1.mp4"
+          }
+        ]
+      },
+      "swap": {
+        "mode": "mask_crop",
+        "variant": "hyperswap_1c_256",
+        "pixel_boost": "512x512",
+        "startup_ms": 723,
+        "per_actor_ms": [
+          32337
+        ],
+        "total_ms": 42490,
+        "wall_s": 42.49,
+        "fps": 4.54,
+        "peak_disk_mb": 190.2,
+        "peak_vram_mb": 8124,
+        "cost_usd": 0.0317,
+        "audio_md5_before": null,
+        "audio_md5_after": null,
+        "output_video": "results/gate4/beta-explicit-solo_8s_swapped.mp4"
+      },
+      "metrics_720p": {
+        "actors": [
+          {
+            "actor_id": "actor_1",
+            "arcface_mean": 0.6421,
+            "arcface_p10": 0.6259,
+            "orig_actor_sim_mean": 0.1342,
+            "swap_liveness_drop": 0.8658,
+            "flicker_mean": 0.0183
+          }
+        ],
+        "trio_misrouted_frames": 0
+      },
+      "path_E_1080p": null,
+      "poster_bytes": 76375,
+      "four_up_png": "results/gate4/beta-explicit-solo_8s_4up.png",
+      "audio_status": "pending (silent Wan output; no stereo bed supplied)",
+      "r2_bucket": "peach-scenes-public-dev",
+      "r2_objects": [
+        {
+          "kind": "template_video",
+          "key": "templates/beta-explicit-solo/8s/video.mp4",
+          "bytes": 2073700,
+          "etag": "\"8049e74c0e9cc26bfeb7ee8070004a47\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_metadata",
+          "key": "templates/beta-explicit-solo/8s/metadata.json",
+          "bytes": 10110,
+          "etag": "\"9355a12d17eb30b83c54b521716273a8\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "poster",
+          "key": "templates/beta-explicit-solo/8s/poster.jpg",
+          "bytes": 76375,
+          "etag": "\"cc13d2b3b11ece917b13d04017540b15\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        },
+        {
+          "kind": "template_mask",
+          "key": "templates/beta-explicit-solo/8s/masks/actor_1.mp4",
+          "bytes": 124313,
+          "etag": "\"f053e57c140178673fef81d8fb6cbe06\"",
+          "verified_head": true,
+          "verified_signed_get_status": 206,
+          "ok": true
+        }
+      ],
+      "acceptance_bar": {
+        "face_ge_160": true,
+        "face_ge_128_hard_floor": true,
+        "warnings_empty": true,
+        "misrouted_zero": true,
+        "arcface_ge_0_45": true,
+        "drop_ge_0_30": true,
+        "flicker_le_0_05": true,
+        "pass": true,
+        "reasons": []
+      },
+      "visual_note": "4-up top-right frame (~33%, ~frame 64) shows a washed-out/low-contrast haze in BOTH before and after (originating in SVI v2 PRO generation, not FaceFusion). Remaining frames look crisp."
+    },
+    {
+      "clip": "beta-duo_8s",
+      "slug": "beta-duo",
+      "duration": "8s",
+      "status": "SKIPPED",
+      "skip_reason": "Stopped after 3x 5s + beta-explicit-solo 8s to stay strictly above the $0.60 Runpod balance floor (balance was $1.3451 before B2).",
+      "wan": null,
+      "author": null,
+      "swap": null,
+      "metrics_720p": null,
+      "path_E_1080p": null,
+      "audio_status": "pending (no bed supplied)",
+      "r2_objects": [],
+      "acceptance_bar": null
+    },
+    {
+      "clip": "beta-trio_8s",
+      "slug": "beta-trio",
+      "duration": "8s",
+      "status": "SKIPPED",
+      "skip_reason": "Stopped after 3x 5s + beta-explicit-solo 8s to stay strictly above the $0.60 Runpod balance floor (balance was $1.3451 before B2).",
+      "wan": null,
+      "author": null,
+      "swap": null,
+      "metrics_720p": null,
+      "path_E_1080p": null,
+      "audio_status": "pending (no bed supplied)",
+      "r2_objects": [],
+      "acceptance_bar": null
+    }
+  ]
+}
