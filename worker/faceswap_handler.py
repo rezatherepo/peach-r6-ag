@@ -52,7 +52,7 @@ def _put_url(url: str, src: Path, content_type: str, timeout_s: int = 180) -> in
         dest = Path(urllib.request.url2pathname(url[7:]))
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
-        return len(data)
+        return dest.stat().st_size
     req = urllib.request.Request(
         url,
         data=data,
@@ -168,18 +168,39 @@ def _default_poster_runner(video_path: Path, poster_path: Path) -> None:
     _extract_poster(video_path, poster_path)
 
 
-def _compute_arcface_mean(swapped_720: Path, photo_slots: list[list[str]], meta_path: Path) -> Optional[float]:
-    try:
-        from bakeoff import _evaluate_clip  # type: ignore
+def _compute_arcface_mean(swapped_720: Path, photo_slots: list[list[str]], meta_path: Path) -> float:
+    from bakeoff import _evaluate_clip
 
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        metrics = _evaluate_clip(swapped_720, photo_slots, meta, sample_every=8)
-        actors = metrics.get("actors", [])
-        if not actors:
-            return None
-        return round(sum(float(a["arcface_mean"]) for a in actors) / len(actors), 4)
-    except Exception:
-        return None
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    actors = _evaluate_clip(swapped_720, photo_slots, meta, sample_every=8)["actors"]
+    if not actors or len(actors) != len(photo_slots):
+        raise ValueError("Incomplete ArcFace evaluation")
+    return round(sum(float(a["arcface_mean"]) for a in actors) / len(actors), 4)
+
+
+def _check_frames(path: Path, expected: int) -> None:
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(path),
+    ], capture_output=True, text=True, check=True)
+    if probe.stderr.strip() or probe.stdout.strip() != str(expected):
+        raise ValueError(f"Corrupt or truncated stream: {path.name}")
+
+
+def _check_metadata(meta: dict, count: int, duration: str) -> None:
+    approval = meta.get("acceptance") or {}
+    if not (approval.get("status") == "pass" or
+            (approval.get("status") == "pass_with_waiver" and
+             isinstance(approval.get("waiver"), str) and approval["waiver"].strip())):
+        raise ValueError("Template not approved")
+    actors = meta.get("actors", [])
+    if (count not in (1, 2, 3) or meta.get("actor_count") != count or len(actors) != count
+            or meta.get("authoring_warnings") != [] or meta.get("fps") != 24
+            or meta.get("frame_count") != {"5s": 121, "8s": 193}.get(duration, -1)):
+        raise ValueError("Invalid template or photo count")
+    for i, actor in enumerate(actors, 1):
+        if actor.get("actor_id") != f"actor_{i}" or actor.get("mask_video_path") != f"masks/actor_{i}.mp4":
+            raise ValueError("Invalid actor or mask order")
 
 
 def handle_job(
@@ -205,6 +226,14 @@ def handle_job(
 
     output_keys = inp.get("output_keys") or {}
     output_put_urls = inp.get("output_put_urls") or {}
+    required = ("preview_720", "clean_1080", "poster")
+    for mapping in (output_keys, output_put_urls):
+        if any(not isinstance(mapping.get(k), str) or not mapping[k].strip() for k in required):
+            raise ValueError("Missing output key or PUT URL")
+        if len({mapping[k] for k in required}) != len(required):
+            raise ValueError("Duplicate output targets")
+    if len(mask_urls) != len(photo_urls) or any(not u.strip() for u in photo_urls + mask_urls):
+        raise ValueError("Missing photo or mask")
     defaults = inp.get("swap_defaults") or {}
 
     actor_count = len(photo_urls)
@@ -221,14 +250,14 @@ def handle_job(
         for d in (tpl_dir, masks_dir, photos_dir, out_dir):
             d.mkdir(parents=True, exist_ok=True)
 
-        template_video = _download_url(template_video_url, tpl_dir / "video.mp4")
         meta_path = _download_url(metadata_url, tpl_dir / "metadata.json")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-
-        for i, murl in enumerate(mask_urls):
-            actor_meta = meta.get("actors", [])[i] if i < len(meta.get("actors", [])) else None
-            rel_name = actor_meta["mask_video_path"] if actor_meta and actor_meta.get("mask_video_path") else f"masks/actor_{i + 1}.mp4"
-            _download_url(murl, tpl_dir / rel_name)
+        _check_metadata(meta, actor_count, inp["duration"])
+        template_video = _download_url(template_video_url, tpl_dir / "video.mp4")
+        _check_frames(template_video, meta["frame_count"])
+        for actor, murl in zip(meta["actors"], mask_urls, strict=True):
+            mask = _download_url(murl, tpl_dir / actor["mask_video_path"])
+            _check_frames(mask, meta["frame_count"])
 
         photo_slots: list[list[str]] = []
         for i, purl in enumerate(photo_urls):
@@ -255,25 +284,25 @@ def handle_job(
         post_runner = poster_runner or _default_poster_runner
         post_runner(swapped_720, poster_jpg)
 
-        # Upload all 3 outputs to presigned PUT URLs
-        preview_put = output_put_urls.get("preview_720")
-        clean_put = output_put_urls.get("clean_1080")
-        poster_put = output_put_urls.get("poster")
-        if preview_put:
-            _put_url(str(preview_put), swapped_720, "video/mp4")
-        if clean_put:
-            _put_url(str(clean_put), clean_1080, "video/mp4")
-        if poster_put:
-            _put_url(str(poster_put), poster_jpg, "image/jpeg")
-
+        _check_frames(swapped_720, meta["frame_count"])
+        _check_frames(clean_1080, meta["frame_count"])
         arcface_mean = _compute_arcface_mean(swapped_720, photo_slots, meta_path) if compute_arcface else None
+        sizes = {}
+        for key, path, mime in (("preview_720", swapped_720, "video/mp4"),
+                                ("clean_1080", clean_1080, "video/mp4"),
+                                ("poster", poster_jpg, "image/jpeg")):
+            size = path.stat().st_size
+            if not size or _put_url(output_put_urls[key], path, mime) != size:
+                raise RuntimeError(f"Upload length mismatch: {key}")
+            sizes[key] = size
         wall_s = round(time.monotonic() - t0, 2)
         cost_usd = round((wall_s / 3600.0) * GPU_HOURLY_USD, 4)
 
         return {
-            "preview_720_key": output_keys.get("preview_720", f"renders/{render_id}/preview_720.mp4"),
-            "clean_1080_key": output_keys.get("clean_1080", f"renders/{render_id}/clean_1080.mp4"),
-            "poster_key": output_keys.get("poster", f"renders/{render_id}/poster.jpg"),
+            "preview_720_key": output_keys["preview_720"],
+            "clean_1080_key": output_keys["clean_1080"],
+            "poster_key": output_keys["poster"],
+            "output_bytes": sizes,
             "cost_usd": cost_usd,
             "wall_s": wall_s,
             "arcface_mean": arcface_mean,
@@ -286,7 +315,32 @@ def handler(event: dict[str, Any]) -> dict[str, Any]:
     return handle_job(event)
 
 
+def _require_cuda() -> None:
+    """A real GPU kernel must run before the worker accepts any jobs."""
+    import numpy as np
+    import onnxruntime as ort
+    from onnx import TensorProto, helper
+
+    def tensor(name):
+        return helper.make_tensor_value_info(name, TensorProto.FLOAT, [2, 2])
+
+    graph = helper.make_graph([helper.make_node("MatMul", ["x", "y"], ["z"])],
+                              "cuda_probe", [tensor("x"), tensor("y")], [tensor("z")])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    model.ir_version = 7
+    opts = ort.SessionOptions()
+    opts.add_session_config_entry("session.disable_cpu_ep_fallback", "1")
+    session = ort.InferenceSession(model.SerializeToString(), sess_options=opts,
+                                   providers=["CUDAExecutionProvider"])
+    session.disable_fallback()
+    if session.get_providers()[0] != "CUDAExecutionProvider":
+        raise RuntimeError("CUDA session initialization failed")
+    x = np.array([[1, 2], [3, 4]], dtype=np.float32)
+    np.testing.assert_allclose(session.run(None, {"x": x, "y": x})[0], x @ x)
+
+
 if __name__ == "__main__":
+    _require_cuda()
     import runpod  # type: ignore
 
     runpod.serverless.start({"handler": handler})

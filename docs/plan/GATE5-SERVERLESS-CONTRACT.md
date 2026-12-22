@@ -20,7 +20,7 @@
     ],
     "audio_url": null,
     "photos": [
-      "<presigned GET URL from R2_BUCKET_UPLOADS, TTL >= 900s>"
+      "<presigned GET URL from R2_BUCKET_UPLOADS, TTL >= 1800s>"
     ],
     "quality": "720p",
     "produce_both_masters": true,
@@ -62,6 +62,7 @@
   "poster_key": "renders/<render_id>/poster.jpg",
   "cost_usd": 0.025,
   "wall_s": 101.4,
+  "output_bytes": { "preview_720": 1234, "clean_1080": 5678, "poster": 900 },
   "arcface_mean": 0.6601
 }
 ```
@@ -76,9 +77,9 @@ All three files are uploaded via HTTP `PUT` directly to `output_put_urls.*` befo
 | --- | --- | --- |
 | `PRESIGN_WORKER_TTL_SECONDS` | `1800` | Presigned template GET & output PUT URL TTL |
 | `PIPELINE_POLL_MS` | `3000` | Poll interval for `RealSwapProvider` |
-| `PIPELINE_MAX_POLLS` | `200` | Max polls (`600 s` = 10 min poll budget) |
-| `render.orchestrate` `expireInSeconds` | `max(900, pollBudget + 240)` | pg-boss job expiry strictly exceeds poll budget |
-| `render.reaper` default timeout | `max(RENDER_TIMEOUT_SECONDS, pollBudget + 240)` | Prevents reaping healthy in-flight Runpod jobs |
+| `PIPELINE_MAX_POLLS` | `360` | 1080 s of intervals, 1200 s wall deadline |
+| `render.orchestrate` `expireInSeconds` | `max(1320, pollBudget + 240)` | pg-boss job expiry strictly exceeds poll budget |
+| `render.reaper` default timeout | `max(1320, RENDER_TIMEOUT_SECONDS, pollBudget + 240)` | Prevents reaping healthy in-flight Runpod jobs |
 
 ---
 
@@ -102,7 +103,7 @@ All three files are uploaded via HTTP `PUT` directly to `output_put_urls.*` befo
    RUNPOD_ENDPOINT_ID=<endpoint_id>
    PIPELINE_MOCK=false
    PIPELINE_POLL_MS=3000
-   PIPELINE_MAX_POLLS=200
+   PIPELINE_MAX_POLLS=360
    ```
 4. **Live smoke test:**
    ```bash

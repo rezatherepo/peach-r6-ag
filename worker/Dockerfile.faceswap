@@ -17,7 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Pin FaceFusion 3.7.1 (avoid 3.8+/3.9+ perf regression and auto-reset filter)
 RUN git clone --branch 3.7.1 --depth 1 https://github.com/facefusion/facefusion.git "$FACEFUSION_DIR" \
     && cd "$FACEFUSION_DIR" \
-    && python3 install.py cuda --skip-conda
+    && test "$(git rev-parse HEAD)" = 3f81a8a78454089d720b8f318a12ae1702c4633b \
+    && sed '/^onnxruntime==/d' requirements.txt > /tmp/ff-requirements.txt \
+    && python3.11 -m pip install -r /tmp/ff-requirements.txt onnxruntime-gpu==1.26.0
 
 # Build-time filter patch (no auto-updater):
 #   1. content_analyser.detect_nsfw(...) -> return False
@@ -26,7 +28,7 @@ RUN git clone --branch 3.7.1 --depth 1 https://github.com/facefusion/facefusion.
 #      (apt ffmpeg 4.4, which supports -vsync 0 and NOT -fps_mode). Only switch
 #      -vsync 0 -> -fps_mode passthrough when ffmpeg >= 5.1.
 #   4. Remove __pycache__ so stale bytecode cannot restore checks
-RUN python3 - <<'PY'
+RUN python3.11 - <<'PY'
 import re
 import subprocess
 from pathlib import Path
@@ -69,21 +71,38 @@ else:
 PY
 RUN rm -rf "$FACEFUSION_DIR/facefusion/__pycache__"
 
-# Serverless + authoring + evaluation deps; force-reinstall onnxruntime-gpu==1.26.0
-# after insightface (whose pip metadata pulls CPU `onnxruntime` and clobbers CUDA EP).
-RUN python3.11 -m pip install --no-cache-dir runpod insightface opencv-python-headless numpy \
-    && python3.11 -m pip install --no-cache-dir --force-reinstall "onnxruntime-gpu==1.26.0"
+# Resolve the pinned GPU runtime last. No driver or GPU is required during build.
+RUN python3.11 -m pip install "runpod>=1.7,<2" "insightface==0.7.3" \
+    && python3.11 -m pip uninstall -y onnxruntime \
+    && python3.11 -m pip install --force-reinstall --no-deps onnxruntime-gpu==1.26.0 \
+    && python3.11 -c "import cv2, insightface, onnx, onnxruntime, runpod"
 
-# Build-time CUDA gate (passes when CUDA libraries link; GPU runtime check happens on host)
-RUN python3.11 -c "import onnx, onnxruntime as ort; from onnx import helper, TensorProto; m = helper.make_model(helper.make_graph([helper.make_node('Identity', ['x'], ['y'])], 'g', [helper.make_tensor_value_info('x', TensorProto.FLOAT, [1])], [helper.make_tensor_value_info('y', TensorProto.FLOAT, [1])]), opset_imports=[helper.make_opsetid('', 13)]); m.ir_version = 7; s = ort.InferenceSession(m.SerializeToString(), providers=['CUDAExecutionProvider']); p = s.get_providers(); print('SESSION PROVIDERS:', p); assert p[0] == 'CUDAExecutionProvider', p"
+# 3.7.1 force-download accepts scope/provider/log options only.
+RUN cd "$FACEFUSION_DIR" && python3.11 facefusion.py force-download --download-scope lite
+# Exact bytes from FaceFusion release assets and the evaluated buffalo_l pack.
+RUN python3.11 - <<'PY'
+from pathlib import Path
+from insightface.utils.storage import ensure_available
 
-# Pre-download FaceFusion model weights for locked defaults:
-# hyperswap_1c_256 + real_esrgan_x2 (avoids cold-start download latency on Serverless)
-RUN cd "$FACEFUSION_DIR" \
-    && python3.11 facefusion.py force-download \
-        --processors face_swapper frame_enhancer \
-        --face-swapper-model hyperswap_1c_256 \
-        --frame-enhancer-model real_esrgan_x2
+ff = Path("/opt/facefusion/.assets/models")
+buffalo = Path(ensure_available("models", "buffalo_l"))
+for root, expected in [(ff, {
+    "2dfan4": 97904803, "arcface_w600k_r50": 174388474,
+    "bisenet_resnet_34": 93632546, "fairface": 85170772,
+    "fan_68_5": 944321, "real_esrgan_x2": 69552244, "yoloface_8n": 12659761,
+    "nsfw_1": 80414194, "nsfw_2": 22489928, "nsfw_3": 358188033,
+    "xseg_2": 70324286, "hyperswap_1c_256": 402742682,
+}), (buffalo, {
+    "1k3d68": 143607619, "2d106det": 5030888, "det_10g": 16923827,
+    "genderage": 1322532, "w600k_r50": 174383860,
+})]:
+    for name, size in expected.items():
+        path = root / (name + ".onnx")
+        actual = path.stat().st_size
+        print(path, actual)
+        if actual != size:
+            raise RuntimeError(f"Wrong model size for {path}: expected {size}, got {actual}")
+PY
 
 COPY scripts/template-author.py /opt/worker/scripts/template-author.py
 COPY worker/faceswap.py worker/bakeoff.py worker/faceswap_handler.py /opt/worker/worker/

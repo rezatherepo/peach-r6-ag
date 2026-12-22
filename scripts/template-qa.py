@@ -235,6 +235,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--out", type=Path, default=None, help="Output JSON path")
     parser.add_argument("--yunet", type=Path, default=DEFAULT_YUNET, help="Path to YuNet ONNX model")
     parser.add_argument("--sample-every", type=int, default=SAMPLE_EVERY_DEFAULT, help="Embedding sample stride in frames")
+    parser.add_argument("--strict", action="store_true", help="Exit 1 on any failed template")
     args = parser.parse_args(argv)
 
     from insightface.app import FaceAnalysis  # type: ignore
@@ -267,7 +268,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         print(f"WROTE {args.out}")
-    return 0
+    return int(args.strict and any(not r["pass"] for r in results))
 
 
 if __name__ == "__main__":

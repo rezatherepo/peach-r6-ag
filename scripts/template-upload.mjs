@@ -117,6 +117,19 @@ async function main() {
     process.exit(2)
   }
 
+  // Validate the entire batch before the first network operation.
+  if (!args.includes('--allow-unapproved')) {
+    const dirs = new Set(items.map(it => path.join(rootDir, it.slug, it.duration)))
+    for (const dir of dirs) {
+      const file = path.join(dir, 'metadata.json')
+      const approval = JSON.parse(fs.readFileSync(file, 'utf8')).acceptance
+      if (approval?.status !== 'pass' && !(approval?.status === 'pass_with_waiver' &&
+          typeof approval.waiver === 'string' && approval.waiver.trim())) {
+        throw new Error(`Unapproved template: ${file}. Explicit override: --allow-unapproved`)
+      }
+    }
+  }
+
   if (dryRun) {
     console.log(`DRY RUN: ${items.length} file(s) under ${rootDir}`)
     for (const it of items) console.log(`  [${it.kind}] ${it.key} (${fs.statSync(it.localPath).size} B)`)

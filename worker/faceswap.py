@@ -214,7 +214,7 @@ def _apply_mask_to_frames(
             if frame is None:
                 continue
             if not ok or mask_bgr is None:
-                out = np.zeros_like(frame)
+                raise RuntimeError("Truncated actor mask")
             else:
                 gray = cv2.cvtColor(mask_bgr, cv2.COLOR_BGR2GRAY)
                 if gray.shape[:2] != frame.shape[:2]:
@@ -325,7 +325,7 @@ def _composite_masked_swap(
             ok_s, sw_frame = cap_sw.read()
             ok_m, mk_bgr = cap_mk.read()
             if not ok_s or not ok_m:
-                break
+                raise RuntimeError("Truncated actor swap or mask")
             base = cv2.imread(str(frame_file))
             if base is None:
                 continue
