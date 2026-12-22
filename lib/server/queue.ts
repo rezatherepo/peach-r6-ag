@@ -108,11 +108,11 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
       ...(def.deadLetter ? { deadLetter: def.deadLetter } : {}),
     })
   }
+  // createQueue leaves an existing queue's old expiry in place.
+  await boss.updateQueue(QUEUES.RENDER_ORCHESTRATE, { expireInSeconds: renderExpireSeconds })
 }
 
 export async function registerSchedules(boss: PgBoss): Promise<void> {
-  // createQueue leaves an existing queue's old expiry in place.
-  await boss.updateQueue(QUEUES.RENDER_ORCHESTRATE, { expireInSeconds: renderExpireSeconds })
   await boss.schedule(QUEUES.RENDER_REAPER, '* * * * *', {})
   await boss.schedule(QUEUES.LEDGER_EXPIRE, '0 * * * *', {})
   await boss.schedule(QUEUES.RECONCILE_DAILY, '0 3 * * *', {})
