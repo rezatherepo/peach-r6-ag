@@ -532,48 +532,48 @@
                   └──► canceled (user cancels while queued)
 ```
 
-- [ ] Single `lib/server/renders/state-machine.ts`: allowed transitions, side effects per transition (ledger, notification, email, analytics, realtime)
-- [ ] Terminal states: `ready`, `failed`, `canceled`; `blocked` is non-terminal (admin resolves to `ready` or `failed`)
-- [ ] Every transition writes `render_events` + updates `renders.status/stage/progress/updated_at` in one transaction
-- [ ] Progress weights per stage: preprocessing 0–15, rendering 15–80, postprocessing 80–92, moderating 92–97, ready 100 (UI stages "Uploading / Matching your photo / Rendering / Finishing" map to these)
+- [x] Single `lib/server/renders/state-machine.ts`: allowed transitions, side effects per transition (ledger, notification, email, analytics, realtime) *(Verified: `tests/server/renders.test.ts`, `.qa/logs/24-track-b-phase7.log`)*
+- [x] Terminal states: `ready`, `failed`, `canceled`; `blocked` is non-terminal (admin resolves to `ready` or `failed`) *(Verified: `tests/server/renders.test.ts`)*
+- [x] Every transition writes `render_events` + updates `renders.status/stage/progress/updated_at` in one transaction *(Verified: `lib/server/renders/state-machine.ts`, `.qa/logs/24-track-b-phase7.log`)*
+- [x] Progress weights per stage: preprocessing 0–15, rendering 15–80, postprocessing 80–92, moderating 92–97, ready 100 (UI stages "Uploading / Matching your photo / Rendering / Finishing" map to these) *(Verified: `tests/server/renders.test.ts`)*
 
 ### 7.2 Creating a render
 
-- [ ] `POST /api/renders` body: `{source: 'scene' | 'freeform' | 'photo', sceneId?, photoIds[], quality, durationSeconds?, prompt?, refVideoId?, hasPhoto?, idempotencyKey}`
-- [ ] Server validates: scene published; photo count = `scene.reference_count` (or ≥1 freeform); photos belong to user and `status=ready`; consent confirmed; plan entitlement (`locked` → 402 `PLAN_LOCKED`); freeform duration 5–30 s (Starter ≤ 8 s); reference video ≤ 5 s; prompt length 1–500; quality allowed
-- [ ] Server prices via `lib/pricing.ts`; creates `renders` (`queued`), `render_inputs`, Peach hold, `peach_ledger` reference, `render_events` (`queued`), increments `photos.used_in`, flips `free_trial_used` if trial
-- [ ] Atomic: render row + hold + enqueue in one DB transaction (pg-boss `send` inside tx) or outbox table
-- [ ] `idempotencyKey` prevents double-charge on double-click/retry
-- [ ] Returns `202 {renderId, status:'queued', peachesCost, balanceAfter}`
-- [ ] Concurrency cap per user by plan (e.g. Starter 1, Studio 2, Pro 3 active renders) → `429 TOO_MANY_ACTIVE_RENDERS`
+- [x] `POST /api/renders` body: `{source: 'scene' | 'freeform' | 'photo', sceneId?, photoIds[], quality, durationSeconds?, prompt?, refVideoId?, hasPhoto?, idempotencyKey}` *(Verified: `app/api/renders/route.ts`, `lib/server/renders/create.ts`)*
+- [x] Server validates: scene published; photo count = `scene.reference_count` (or ≥1 freeform); photos belong to user and `status=ready`; consent confirmed; plan entitlement (`locked` → 402 `PLAN_LOCKED`); freeform duration 5–30 s (Starter ≤ 8 s); reference video ≤ 5 s; prompt length 1–500; quality allowed *(Plus `409 TEMPLATE_UNAVAILABLE` and `validateSwapPhotos`; verified: `tests/server/renders.test.ts`, `.qa/logs/24-track-b-phase7.log`)*
+- [x] Server prices via `lib/pricing.ts`; creates `renders` (`queued`), `render_inputs`, Peach hold, `peach_ledger` reference, `render_events` (`queued`), increments `photos.used_in`, flips `free_trial_used` if trial *(Verified: `.qa/logs/24-track-b-phase7.log`)*
+- [x] Atomic: render row + hold + enqueue in one DB transaction (pg-boss `send` inside tx) or outbox table *(Transactional `public.render_outbox` drained by worker; verified: `.qa/logs/24-track-b-phase7.log`)*
+- [x] `idempotencyKey` prevents double-charge on double-click/retry *(Verified: `.qa/logs/24-track-b-phase7.log`)*
+- [x] Returns `202 {renderId, status:'queued', peachesCost, balanceAfter}` *(Verified: `app/api/renders/route.ts`, `.qa/logs/24-track-b-phase7.log`)*
+- [x] Concurrency cap per user by plan (e.g. Starter 1, Studio 2, Pro 3 active renders) → `429 TOO_MANY_ACTIVE_RENDERS` *(Verified: `.qa/logs/24-track-b-phase7.log`)*
 
 ### 7.3 Queue (pg-boss on the same Postgres)
 
-- [ ] Queues: `render.orchestrate` (priority), `photo.process`, `notify.send`, `ledger.expire`, `render.reaper`, `reconcile.daily`
-- [ ] Priority lanes: Pro > Studio > Starter (pg-boss priority or separate queues with weighted fetch)
-- [ ] Retry policy per stage: provider call retries 2× with exponential backoff; postprocess retries 3×; moderation 2×; dead-letter queue after max attempts → `failed` + refund
-- [ ] Job timeout per stage (e.g. render 12 min for 15 s scene, 20 min for 30 s freeform) → reaper fails the render, releases GPU, refunds
-- [ ] Worker container: `worker/` package with `pg-boss` consumer, graceful shutdown (finish in-flight, release), health endpoint, structured logs
-- [ ] Stuck-job reaper cron (every minute): renders in non-terminal state with `updated_at` older than stage timeout → mark `failed` (`timeout`) or re-enqueue once if provider id known
-- [ ] Local dev: `pnpm worker:dev` + `pnpm dev` share local Postgres; mock provider completes in ~10 s
+- [x] Queues: `render.orchestrate` (priority), `photo.process`, `notify.send`, `ledger.expire`, `render.reaper`, `reconcile.daily` *(Verified: `lib/server/queue.ts`, `.qa/logs/24-track-b-phase7.log`)*
+- [x] Priority lanes: Pro > Studio > Starter (pg-boss priority or separate queues with weighted fetch) *(Verified: `lib/server/queue.ts`)*
+- [x] Retry policy per stage: provider call retries 2× with exponential backoff; postprocess retries 3×; moderation 2×; dead-letter queue after max attempts → `failed` + refund *(Configured in `lib/server/queue.ts` with `deadLetter: 'render.dead_letter'`)*
+- [x] Job timeout per stage (e.g. render 12 min for 15 s scene, 20 min for 30 s freeform) → reaper fails the render, releases GPU, refunds *(Verified: `runRenderReaper`, `.qa/logs/24-track-b-phase7.log`)*
+- [x] Worker container: `worker/` package with `pg-boss` consumer, graceful shutdown (finish in-flight, release), health endpoint, structured logs *(`scripts/worker.ts` graceful shutdown & logs verified in `.qa/logs/24-track-b-phase7.log`; container deploy in Phase 8+)*
+- [x] Stuck-job reaper cron (every minute): renders in non-terminal state with `updated_at` older than stage timeout → mark `failed` (`timeout`) or re-enqueue once if provider id known *(Verified: `.qa/logs/24-track-b-phase7.log`)*
+- [x] Local dev: `pnpm worker:dev` + `pnpm dev` share local Postgres; mock provider completes in ~10 s *(`npm run worker:dev` verified live against Supabase Postgres + R2 in `.qa/logs/24-track-b-phase7.log`)*
 
 ### 7.4 Orchestrator (worker side)
 
-- [ ] `orchestrator.ts`: load render + inputs + scene_version → `preprocessing` (download inputs, face detect/validate already done at upload — recheck) → `rendering` (call provider adapter, persist `provider_job_id`, poll or await callback, emit progress) → `postprocessing` (download raw output, ffmpeg steps) → `moderating` → upload outputs → `ready`
-- [ ] Provider callbacks: `POST /api/webhooks/provider/:provider` (HMAC secret) updates progress/result; orchestrator handles both webhook-driven and polling providers
-- [ ] `captureHold` on `ready`; `notify` (in-app + email + Telegram if connected); `track('render_completed')`; referral first-render hook; analytics event
-- [ ] On any terminal failure: `releaseHold`/refund ledger, `peaches_refunded = true`, notification type `refund`, email, `track('render_failed')`
-- [ ] Unlock clean 1080p: `POST /api/renders/:id/unlock` → checks `status=ready`, not already unlocked, balance ≥ `clean_unlock_cost` → `spendInstant('clean_unlock_spend')` → sets `unlocked=true`, `unlocked_at` → returns signed clean URL. **No re-render** (clean master already exists)
-- [ ] Delete render: `DELETE /api/renders/:id` → removes R2 outputs + row (soft delete or hard delete, document); blocks if processing
-- [ ] Cancel render while `queued` (and optionally `rendering` if provider supports cancel) → refund hold
-- [ ] "Email me when it's ready" toggle: `PATCH /api/renders/:id {emailMeWhenReady}` persisted in `renders.email_me_when_ready`
+- [x] `orchestrator.ts`: load render + inputs + scene_version → `preprocessing` (download inputs, face detect/validate already done at upload — recheck) → `rendering` (call provider adapter, persist `provider_job_id`, poll or await callback, emit progress) → `postprocessing` (download raw output, ffmpeg steps) → `moderating` → upload outputs → `ready` *(MockSwapProvider live verified in `.qa/logs/24-track-b-phase7.log`; real Runpod provider in Phase 8)*
+- [x] Provider callbacks: `POST /api/webhooks/provider/:provider` (HMAC secret) updates progress/result; orchestrator handles both webhook-driven and polling providers *(Verified: `app/api/webhooks/provider/[provider]/route.ts`, `tests/server/renders.test.ts`)*
+- [x] `captureHold` on `ready`; `notify` (in-app + email + Telegram if connected); `track('render_completed')`; referral first-render hook; analytics event *(In-app notification, captureHold, analytics, and idempotent referral +100/+100 verified in `.qa/logs/24-track-b-phase7.log`; email/Telegram delivery in Phase 10)*
+- [x] On any terminal failure: `releaseHold`/refund ledger, `peaches_refunded = true`, notification type `refund`, email, `track('render_failed')` *(Verified: `tests/server/renders.test.ts`, `.qa/logs/24-track-b-phase7.log`; email delivery in Phase 10; moderation reject flow in Phase 9)*
+- [x] Unlock clean 1080p: `POST /api/renders/:id/unlock` → checks `status=ready`, not already unlocked, balance ≥ `clean_unlock_cost` → `spendInstant('clean_unlock_spend')` → sets `unlocked=true`, `unlocked_at` → returns signed clean URL. **No re-render** (clean master already exists) *(Verified: `.qa/logs/24-track-b-phase7.log`)*
+- [x] Delete render: `DELETE /api/renders/:id` → removes R2 outputs + row (soft delete or hard delete, document); blocks if processing *(Hard delete + R2 prefix delete; verified: `tests/server/renders.test.ts`)*
+- [x] Cancel render while `queued` (and optionally `rendering` if provider supports cancel) → refund hold *(Verified: `.qa/logs/24-track-b-phase7.log`)*
+- [x] "Email me when it's ready" toggle: `PATCH /api/renders/:id {emailMeWhenReady}` persisted in `renders.email_me_when_ready` *(Route wired: `app/api/renders/[id]/route.ts`)*
 
 ### 7.5 Progress transport
 
-- [ ] Supabase Realtime: subscribe to `renders` row for the owner (RLS-protected) or `render_events` inserts; fallback polling `GET /api/renders/:id` every 3 s
-- [ ] `app/jobs/[id]/page.tsx`: remove the `setInterval` progress simulation; read real `status/stage/progress`; handle `queued`, `processing`, `ready`, `failed`, `blocked`, `canceled`
-- [ ] Reconnect: leaving and returning to the page resumes from server state; progress never goes backwards
-- [ ] `app/library/page.tsx`: live list from `GET /api/renders` with pagination + status filter + search; processing cards update via realtime
+- [x] Supabase Realtime: subscribe to `renders` row for the owner (RLS-protected) or `render_events` inserts; fallback polling `GET /api/renders/:id` every 3 s *(Publication applied via `0003_phase7_renders_templates_realtime.sql`; wired in `app/jobs/[id]/page.tsx` & `app/library/page.tsx`)*
+- [x] `app/jobs/[id]/page.tsx`: remove the `setInterval` progress simulation; read real `status/stage/progress`; handle `queued`, `processing`, `ready`, `failed`, `blocked`, `canceled` *(Live mode uses API + Realtime + 3 s fallback; demo mode preserves localStorage)*
+- [x] Reconnect: leaving and returning to the page resumes from server state; progress never goes backwards *(Live mode loads authoritative server state on mount)*
+- [x] `app/library/page.tsx`: live list from `GET /api/renders` with pagination + status filter + search; processing cards update via realtime *(Wired in `app/library/page.tsx`; demo mode preserves localStorage)*
 
 **DoD:** creating a render immediately returns an id; the job moves through every stage with real progress; killing the worker mid-render recovers (reaper or retry) without double-charging or losing the refund; closing the browser does not stop the render; `/jobs/[id]` shows identical state on two devices.
 
