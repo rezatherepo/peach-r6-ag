@@ -26,3 +26,7 @@ All three 8 s clips (`beta-explicit-solo/8s` seed `1103`, `beta-duo/8s` `2202`, 
 
 - Synced **30/30** objects to `peach-scenes-public-dev` (all verified `HeadObject` + signed `GET 206`). See [r2_manifest.json](r2_manifest.json).
 - `templates/beta/catalog_map.json` kept `beta-duo` and `beta-trio` at `["5s"]` so hazy 8 s clips are not served to users until Gate 4c fixes Segment 1 and re-renders.
+
+## Correction after local replay analysis
+
+The contrast check failed on 100 Solo frames (1-100) and only three frames each for Duo and Trio (2-4, zero-based). The shared Segment 1 SVI wiring is a hypothesis pending the Gate 4c controlled comparison. The earlier causal wording overstates the evidence.
