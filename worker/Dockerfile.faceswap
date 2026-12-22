@@ -105,7 +105,7 @@ for root, expected in [(ff, {
 PY
 
 COPY scripts/template-author.py /opt/worker/scripts/template-author.py
-COPY worker/faceswap.py worker/bakeoff.py worker/faceswap_handler.py /opt/worker/worker/
+COPY worker/frame_quality.py worker/faceswap.py worker/bakeoff.py worker/faceswap_handler.py /opt/worker/worker/
 
 RUN python3.11 -m py_compile \
     /opt/worker/scripts/template-author.py \

@@ -313,7 +313,14 @@ def handle_job(
 
         _check_frames(swapped_720, meta["frame_count"])
         _check_frames(clean_1080, meta["frame_count"])
-        arcface_mean = _compute_arcface_mean(swapped_720, photo_slots, meta_path) if compute_arcface else None
+        frame_metrics = None
+        if compute_arcface and "face_map" in inp:
+            from frame_quality import inspect_frames
+            frame_metrics = inspect_frames(template_video, clean_1080, photo_slots, meta)
+            values = [sample["arcfaceCosine"] for slot in frame_metrics for sample in slot]
+            arcface_mean = sum(values) / len(values)
+        else:
+            arcface_mean = _compute_arcface_mean(swapped_720, photo_slots, meta_path) if compute_arcface else None
         sizes = {}
         for key, path, mime in (("preview_720", swapped_720, "video/mp4"),
                                 ("clean_1080", clean_1080, "video/mp4"),
@@ -334,6 +341,7 @@ def handle_job(
             "cost_usd": cost_usd,
             "wall_s": wall_s,
             "arcface_mean": arcface_mean,
+            "frame_metrics": frame_metrics,
         }
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)

@@ -1,3 +1,4 @@
+import type { SqlQueryClient } from '@/lib/server/ledger'
 import { z } from 'zod'
 
 const cosine = z.number().min(-1).max(1)
@@ -22,7 +23,7 @@ const report = z.object({
 export type QualityPolicy = z.infer<typeof policy>
 export type Review = {
   limits: QualityPolicy
-  inspect: (key: string, references: string[]) => Promise<unknown>
+  inspect: (key: string, references: string[], metrics: unknown, jobId: string) => Promise<unknown>
 }
 export function rejectReason(input: unknown, limits: QualityPolicy, references: string[], frames: number) {
   const parsed = report.safeParse(input)
@@ -40,4 +41,41 @@ export function rejectReason(input: unknown, limits: QualityPolicy, references: 
     }
   }
   return parsed.data.score < 85 ? 'score' : null
+}
+
+const dimension = z.number().min(0).max(100)
+const dimensions = z.object({
+  character: dimension, motion: dimension, temporal: dimension, scene: dimension, lighting: dimension,
+})
+const measurements = z.array(z.array(frame.omit({ referenceId: true })))
+
+// An independent trusted reviewer supplies the five normalized scores for this take.
+// Never derive a passing quality score from the provider's average similarity.
+export function configuredReview(db: SqlQueryClient, renderId: string, calibration: string, waitMs = 0): Review {
+  const limits = policy.parse(JSON.parse(calibration))
+  return {
+    limits,
+    async inspect(key, references, input, jobId) {
+      const slots = measurements.parse(input).map((samples, i) =>
+        samples.map(sample => ({ ...sample, referenceId: references[i] })))
+      const deadline = Date.now() + waitMs
+      const read = () => db.query<{ decision: string; scores: unknown }>(
+        `select decision, scores from public.moderation_reviews
+         where render_id=$1 and scores->>'assetKey'=$2 and scores->>'jobId'=$3
+         order by created_at desc limit 1`, [renderId, key, jobId])
+      let review = (await read()).rows[0]
+      if (waitMs && !review) {
+        await db.query(`insert into public.moderation_reviews (render_id, reason, scores)
+          values ($1,'Hybrid quality review',$2::jsonb)`, [renderId, JSON.stringify({ assetKey: key, jobId })])
+      }
+      while ((!review || review.decision === 'pending') && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 2000))
+        review = (await read()).rows[0]
+      }
+      if (review?.decision !== 'approved') throw Error('Independent review unavailable or rejected')
+      const d = dimensions.parse(review.scores)
+      const score = (30*d.character + 25*d.motion + 20*d.temporal + 15*d.scene + 10*d.lighting) / 100
+      return { slots, score }
+    },
+  }
 }

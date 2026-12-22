@@ -20,7 +20,7 @@ it('requires approval, rejects unverified endpoints and orders fallback without 
   expect(send).toHaveBeenCalledTimes(1)
 })
 
-import { rejectReason } from '@/lib/server/renders/quality'
+import { configuredReview, rejectReason } from '@/lib/server/renders/quality'
 
 const limits = { similarity: 0.6, margin: 0.1, flicker: 1, jitter: 1, seam: 1, skinDelta: 1, expressionRetention: 0.5 }
 const good = { index: 0, referenceId: 'a', arcfaceCosine: 0.9, runnerUpCosine: 0.3,
@@ -49,4 +49,16 @@ it('requires swap-friendly shot evidence', () => {
   for (const bad of [{ maxYawDegrees: 46 }, { handsClear: false }, { facesVisible: false }, { slowHeadMotion: false }]) {
     expect(shotRules.safeParse({ ...valid, ...bad }).success).toBe(false)
   }
+})
+
+it('binds worker frames to ordered references and uses independent weighted scores', async () => {
+  const query = vi.fn().mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [
+    { decision: 'approved', scores: { character: 100, motion: 80, temporal: 100, scene: 100, lighting: 100 } },
+  ] })
+  const review = configuredReview({ query }, 'render', JSON.stringify(limits))
+  await expect(review.inspect('file', ['a'], [[good]], 'job')).rejects.toThrow('review')
+  const report = await review.inspect('file', ['b'], [[good]], 'job')
+  expect(query.mock.calls[1][1]).toEqual(['render', 'file', 'job'])
+  expect(report).toMatchObject({ score: 95, slots: [[{ referenceId: 'b' }]] })
+  expect(rejectReason(report, limits, ['b'], 1)).toBeNull()
 })

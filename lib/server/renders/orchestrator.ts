@@ -678,7 +678,7 @@ export async function orchestrateRender(params: {
       await settleCall(executor, callKey, 'success', pollRes.costUsd, pollRes.outputs.clean1080Key)
 
       if (params.review) {
-        const report = await params.review.inspect(pollRes.outputs.clean1080Key, [...references])
+        const report = await params.review.inspect(pollRes.outputs.clean1080Key, [...references], pollRes.frameMetrics, submitted.jobId)
         const frames = 'frame_count' in templateInfo.metadata ? templateInfo.metadata.frame_count : 0
         const reason = rejectReason(report, params.review.limits, references, frames)
         if (reason) {

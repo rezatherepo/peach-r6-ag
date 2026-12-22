@@ -35,3 +35,27 @@ def test_disclosure(tmp_path):
                     "-frames:v", "2", str(clip)], check=True)
     _disclose(clip, "fixture")
     assert b"AI-generated | Peach Studio | fixture" in clip.read_bytes()
+
+def test_frame_metrics():
+    from types import SimpleNamespace
+    import numpy as np
+    from frame_quality import _measure, _associate
+    mask = np.zeros((20, 20), np.uint8)
+    mask[4:16, 4:16] = 1
+    image = np.zeros((20, 20, 3), np.uint8)
+    image[mask > 0] = 255
+    face = SimpleNamespace(kps=np.full((5, 2), 10), bbox=np.array([4, 4, 16, 16]),
+                           landmark_2d_106=np.ones((106, 2)), normed_embedding=np.array([1., 0.]))
+    assert _associate([face], [mask]) == [face]
+    with pytest.raises(ValueError):
+        _associate([face, face], [mask, mask])
+    source = np.ones((106, 2))
+    other = np.array([0., 1.])
+    refs = [face.normed_embedding, other]
+    sample, prev = _measure(image, mask, face, (source, other), refs, 0, None)
+    assert sample["arcfaceCosine"] == 1 and sample["runnerUpCosine"] == 0
+    assert sample["seam"] == 1 and sample["skinDelta"] > 1
+    change = source.copy()
+    change[0] += 1
+    frozen, _ = _measure(255-image, mask, face, (change, other), refs, 0, prev)
+    assert frozen["expressionRetention"] == 0 and frozen["flicker"] == 1 and frozen["jitter"] > 0

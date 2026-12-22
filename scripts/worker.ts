@@ -6,6 +6,7 @@ import { createPostgresExecutor } from '@/lib/server/ledger'
 import { createDefaultSwapProvider } from '@/lib/server/providers/swap'
 import { ensureQueues, getBoss, QUEUES, registerSchedules, stopBoss } from '@/lib/server/queue'
 import { processNotifySend, runLedgerExpire, runReconcileDaily, runRenderReaper } from '@/lib/server/renders/crons'
+import { configuredReview } from '@/lib/server/renders/quality'
 import { drainRenderOutbox, orchestrateRender } from '@/lib/server/renders/orchestrator'
 
 async function main() {
@@ -16,6 +17,8 @@ async function main() {
 
   const concurrency = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 2))
   const provider = createDefaultSwapProvider()
+  const calibration = process.env.PEACH_QA_LIMITS
+  if (provider.name !== 'mock' && !calibration) throw Error('Missing QA calibration')
   console.log(`[worker] started (provider=${provider.name}, concurrency=${concurrency})`)
 
   await boss.work<{ renderId: string }>(
@@ -30,6 +33,7 @@ async function main() {
           executor,
           renderId,
           provider,
+          review: provider.name !== 'mock' && calibration ? configuredReview(executor, renderId, calibration, 120_000) : undefined,
           pollIntervalMs: Math.max(100, Number(process.env.PIPELINE_MOCK_MS ?? 10000) / 8),
         })
         console.log(`[worker] render=${renderId} -> ${res.status}`)

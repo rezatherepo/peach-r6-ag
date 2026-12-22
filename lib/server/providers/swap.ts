@@ -81,6 +81,7 @@ export interface SwapPollResult {
   error?: string
   costUsd?: number
   wallS?: number
+  frameMetrics?: unknown
   arcfaceMean?: number | null
 }
 
@@ -451,6 +452,7 @@ export class RealSwapProvider implements SwapProvider {
         poster_key?: string
         cost_usd?: number
         wall_s?: number
+        frame_metrics?: unknown
         disclosure?: string
         arcface_mean?: number | null
       }
@@ -480,6 +482,7 @@ export class RealSwapProvider implements SwapProvider {
           },
           costUsd: data.output?.cost_usd,
           wallS: data.output?.wall_s,
+          frameMetrics: data.output?.frame_metrics,
           arcfaceMean: data.output?.arcface_mean ?? null,
         }
       case 'FAILED':
