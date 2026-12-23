@@ -6,6 +6,7 @@ export const QUEUES = {
   PHOTO_PROCESS: 'photo.process',
   NOTIFY_SEND: 'notify.send',
   LEDGER_EXPIRE: 'ledger.expire',
+  CONSENT_PURGE: 'consent.purge',
   RENDER_REAPER: 'render.reaper',
   RECONCILE_DAILY: 'reconcile.daily',
   DEAD_LETTER: 'render.dead_letter',
@@ -112,6 +113,7 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     { name: QUEUES.PHOTO_PROCESS, retryLimit: 2, retryDelay: 5, retryBackoff: true, deadLetter: QUEUES.DEAD_LETTER },
     { name: QUEUES.NOTIFY_SEND, retryLimit: 3, retryDelay: 10, retryBackoff: true, deadLetter: QUEUES.DEAD_LETTER },
     { name: QUEUES.LEDGER_EXPIRE, retryLimit: 2, retryDelay: 30, retryBackoff: false },
+    { name: QUEUES.CONSENT_PURGE, retryLimit: 2, retryDelay: 30, retryBackoff: false },
     { name: QUEUES.RENDER_REAPER, retryLimit: 2, retryDelay: 15, retryBackoff: false },
     { name: QUEUES.RECONCILE_DAILY, retryLimit: 2, retryDelay: 60, retryBackoff: false },
   ]
@@ -131,6 +133,7 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
 export async function registerSchedules(boss: PgBoss): Promise<void> {
   await boss.schedule(QUEUES.RENDER_REAPER, '* * * * *', {})
   await boss.schedule(QUEUES.LEDGER_EXPIRE, '0 * * * *', {})
+  await boss.schedule(QUEUES.CONSENT_PURGE, '15 * * * *', {})
   await boss.schedule(QUEUES.RECONCILE_DAILY, '0 3 * * *', {})
 }
 

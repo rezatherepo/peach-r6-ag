@@ -1,3 +1,4 @@
+import { runConsentPurge, type PurgeR2Storage } from '@/lib/server/consent-api'
 import { expireLots, reconcile, type SqlExecutor } from '@/lib/server/ledger'
 import { getPollBudget } from '@/lib/server/providers/swap'
 import { finalizeRenderFailure } from '@/lib/server/renders/orchestrator'
@@ -44,6 +45,21 @@ export async function runRenderReaper(
 /** Hourly cron: expires overdue promotional Peach lots. */
 export async function runLedgerExpire(executor: SqlExecutor, now: Date = new Date()) {
   return expireLots(executor, now)
+}
+
+/** Hourly cron: deletes private R2 objects for consent grants past purge_after and records deletion evidence. */
+export async function runConsentPurgeCron(
+  executor: SqlExecutor,
+  options?: { r2?: PurgeR2Storage | null; now?: Date; limit?: number; dryRun?: boolean },
+) {
+  return runConsentPurge(executor, {
+    r2: options?.r2,
+    now: options?.now,
+    limit: options?.limit,
+    dryRun: options?.dryRun,
+    actor: 'cron:consent.purge',
+    route: 'cron:consent.purge',
+  })
 }
 
 /** Daily cron: reconciles every user with ledger or hold activity. */

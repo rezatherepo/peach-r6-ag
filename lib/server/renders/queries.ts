@@ -4,6 +4,7 @@ import {
   releaseHoldInTx,
   spendInstant,
   type SqlExecutor,
+  type SqlQueryClient,
 } from '@/lib/server/ledger'
 import { QUEUES } from '@/lib/server/queue'
 import { RenderApiError } from '@/lib/server/renders/create'
@@ -76,10 +77,10 @@ function toIso(v: string | Date | null | undefined): string | null {
   return v instanceof Date ? v.toISOString() : String(v)
 }
 
-async function authorizeDelivery(db: SqlExecutor, row: RawRenderRow) {
+async function authorizeDelivery(db: SqlQueryClient, row: RawRenderRow, now?: Date) {
   if (row.provider === 'mock') return
   try {
-    await requireFaces(db, row.id)
+    await requireFaces(db, row.id, undefined, now)
   } catch (err) {
     if (err instanceof MissingConsent) throw new RenderApiError(403, 'CONSENT_REQUIRED', err.message)
     throw err
@@ -181,6 +182,7 @@ export async function getRenderDetail(params: {
   userId: string
   renderId: string
   r2?: Pick<R2Storage, 'createPresignedGetUrl'>
+  now?: Date
 }) {
   const res = await params.executor.query<RawRenderRow>(
     `select r.*, s.slug as scene_slug, s.title as scene_title
@@ -198,7 +200,7 @@ export async function getRenderDetail(params: {
     throw new RenderApiError(403, 'FORBIDDEN', 'You do not have access to this render.')
   }
 
-  if (row.status === 'ready') await authorizeDelivery(params.executor, row)
+  if (row.status === 'ready') await authorizeDelivery(params.executor, row, params.now)
   const outRes = await params.executor.query<RawOutputRow>(
     'select id, kind, r2_key, width, height, bytes, duration_ms, watermarked, codec, provenance from public.render_outputs where render_id = $1 order by kind asc',
     [row.id],
@@ -380,6 +382,7 @@ export async function retryRender(params: {
   executor: SqlExecutor
   userId: string
   renderId: string
+  now?: Date
 }) {
   return params.executor.transaction(async tx => {
     const res = await tx.query<RawRenderRow>(
@@ -399,6 +402,8 @@ export async function retryRender(params: {
         'This render was already refunded. Create a new render to try again.',
       )
     }
+
+    await authorizeDelivery(tx, row, params.now)
 
     await tx.query(
       `update public.renders
@@ -428,6 +433,7 @@ export async function unlockRenderClean(params: {
   userId: string
   renderId: string
   r2?: Pick<R2Storage, 'createPresignedGetUrl'>
+  now?: Date
 }) {
   const rowRes = await params.executor.query<RawRenderRow>(
     'select * from public.renders where (id::text = $1 or short_id = $1) limit 1',
@@ -439,7 +445,7 @@ export async function unlockRenderClean(params: {
   if (row.status !== 'ready') {
     throw new RenderApiError(409, 'RENDER_NOT_READY', 'Only ready renders can be unlocked.')
   }
-  await authorizeDelivery(params.executor, row)
+  await authorizeDelivery(params.executor, row, params.now)
   if (row.unlocked) {
     throw new RenderApiError(409, 'ALREADY_UNLOCKED', 'Clean 1080p is already unlocked for this render.')
   }

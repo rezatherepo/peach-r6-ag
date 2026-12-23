@@ -7,7 +7,7 @@ import { getR2Storage } from '@/lib/storage/r2'
 import { createPostgresExecutor } from '@/lib/server/ledger'
 import { createDefaultSwapProvider } from '@/lib/server/providers/swap'
 import { ensureQueues, getBoss, QUEUES, registerSchedules, stopBoss } from '@/lib/server/queue'
-import { processNotifySend, runLedgerExpire, runReconcileDaily, runRenderReaper } from '@/lib/server/renders/crons'
+import { processNotifySend, runConsentPurgeCron, runLedgerExpire, runReconcileDaily, runRenderReaper } from '@/lib/server/renders/crons'
 import { configuredReview } from '@/lib/server/renders/quality'
 import { drainRenderOutbox, orchestrateRender } from '@/lib/server/renders/orchestrator'
 
@@ -64,6 +64,11 @@ async function main() {
   await boss.work(QUEUES.LEDGER_EXPIRE, async () => {
     const res = await runLedgerExpire(executor)
     console.log(`[worker] ledger.expire:`, JSON.stringify(res))
+  })
+
+  await boss.work(QUEUES.CONSENT_PURGE, async () => {
+    const res = await runConsentPurgeCron(executor)
+    console.log(`[worker] consent.purge:`, JSON.stringify(res))
   })
 
   await boss.work(QUEUES.RECONCILE_DAILY, async () => {
