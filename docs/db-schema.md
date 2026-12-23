@@ -1,8 +1,8 @@
 # Database Schema — Peach Studio
 
-Apply the SQL migrations in `supabase/migrations/` in order, through `0009_consent_lifecycle.sql`.
+Apply the SQL migrations in `supabase/migrations/` in order, through `0010_security_hardening.sql`.
 Typed mirror: `lib/db/schema.ts` (Drizzle). Seed: `lib/db/seed.ts` + `scripts/seed.ts`.
-PGLite coverage lives in `tests/db/migrations.test.ts`, `tests/server/renders.test.ts`, and `tests/server/consent-lifecycle.test.ts`.
+PGLite coverage lives in `tests/db/migrations.test.ts`, `tests/server/renders.test.ts`, `tests/server/consent-lifecycle.test.ts`, and `tests/server/security-hardening.test.ts`.
 
 ## Apply
 
@@ -38,7 +38,7 @@ npm run db:seed            # idempotent catalog seed (categories, 48 scenes, fla
 
 ## Row Level Security
 
-- The hybrid tables (`provider_calls`, `consent`, `consent_events`, `faces`) enable RLS and revoke direct access from `anon` and `authenticated`. Use a privileged backend connection (staff API routes under `/api/admin/consent/**`, operator CLI `scripts/consent.ts`, or worker cron `consent.purge`) for verification, audit, purge and metering.
+- The hybrid and internal server-only tables (`provider_calls`, `consent`, `consent_events`, `faces`, `render_outbox`, `payment_events`, `analytics_events`, `_peach_migrations`) enable RLS and revoke all direct access from `anon` and `authenticated` (hardened in `0010_security_hardening.sql`, which also strips default `TRUNCATE`/`TRIGGER`/`REFERENCES` grants, pins `set_updated_at()` `search_path`, and restricts trigger/`anon` function execution; see [docs/security/AUDIT-2026-12-24.md](security/AUDIT-2026-12-24.md)). Use a privileged backend connection (staff API routes under `/api/admin/consent/**`, operator CLI `scripts/consent.ts`, or worker cron `consent.purge`) for verification, audit, purge and metering.
 - Signed-in users can `SELECT` their own rows (`user_id = auth.uid()`), render children via their parent render, and referrals where they are inviter or invitee.
 - `profiles`: own row select + column-level update grant (only `display_name`, `locale`, `notification_prefs`).
 - Public catalog (`anon` + `authenticated`): `categories`, published `scenes`, their `scene_categories` / `scene_assets` / active `scene_versions`, `scene_prices`, `feature_flags`, active `flash_campaigns`.
