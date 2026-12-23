@@ -1,18 +1,16 @@
-import { fallback, fallbackModel } from './fallback'
 import { z } from 'zod'
 import type { SqlExecutor } from '@/lib/server/ledger'
 import type { R2Storage } from '@/lib/storage/r2'
 import type { HostedGeneration } from '@/lib/server/renders/hosted'
-import { spicy, sogni, SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO, type LiveConfig } from './live'
+import { spicy, SPICY_STILL, SPICY_VIDEO, type LiveConfig } from './live'
 
 const settings = z.object({
   SPICYAPI_KEY: z.string().trim().min(1),
-  SOGNI_API_KEY: z.string().trim().min(1),
   PEACH_RESULT_HOSTS: z.string().regex(/^[a-z0-9.-]+(,[a-z0-9.-]+)*$/),
-  PEACH_BENCHMARK_USD: z.coerce.number().positive().finite(),
-  PEACH_SWAP_RESERVE_USD: z.coerce.number().positive().finite(),
+  PEACH_BENCHMARK_USD: z.coerce.number().positive().max(5),
+  PEACH_SWAP_RESERVE_USD: z.coerce.number().positive().max(0.50),
   PEACH_BENCHMARK_RENDER_ID: z.string().uuid(),
-  PEACH_BENCHMARK_ROUTE: z.enum(['value', 'quality']).default('value'),
+  PEACH_BENCHMARK_ROUTE: z.literal('value').default('value'),
   PEACH_REVIEWED_MODELS: z.string().min(1),
 })
 
@@ -22,17 +20,22 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
   const cfg = parsed.data
   const renderId = cfg.PEACH_BENCHMARK_RENDER_ID
   const approved = cfg.PEACH_REVIEWED_MODELS.split(',')
-  if (![SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO].every(model => approved.includes(model))) throw Error('Endpoint review required')
+  if (![SPICY_STILL, SPICY_VIDEO].every(model => approved.includes(model))) throw Error('Endpoint review required')
   const config: LiveConfig = {
     storage, hosts: cfg.PEACH_RESULT_HOSTS.split(','),
     async authorize(key, usd) {
       await db.transaction(async tx => {
         await tx.query('select id from public.renders where id=$1 for update', [renderId])
+        // Serialize authorizations per trial, including calls still awaiting settlement.
         const held = await tx.query(
           `update public.provider_calls set authorized_usd=$3
            where render_id=$1 and idempotency_key=$2 and status='pending' and authorized_usd is null
-           and (select coalesce(sum(coalesce(cost_usd, authorized_usd)),0) from public.provider_calls
-           where render_id=$1) + $3::numeric + $4::numeric <= $5::numeric returning idempotency_key`,
+           and provider='spicyapi' and $3::numeric >= 0
+           and (select count(*) from public.provider_calls where render_id=$1
+             and provider='spicyapi' and authorized_usd is not null) < 10
+           and (select coalesce(sum(coalesce(cost_usd,authorized_usd)),0) from public.provider_calls
+             where render_id=$1 and provider='spicyapi') + $3::numeric
+             <= least(4::numeric, $5::numeric - $4::numeric - 0.50) returning idempotency_key`,
           [renderId, key, usd, cfg.PEACH_SWAP_RESERVE_USD, cfg.PEACH_BENCHMARK_USD])
         if (!held.rows.length) throw Error('Benchmark budget or reservation rejected')
       })
@@ -57,20 +60,13 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
     }
     return false
   }
-  const backup = env.RUNPOD_ENDPOINT_SCENE && env.RUNPOD_API_KEY && approved.includes(fallbackModel)
-    && env.RUNPOD_ENDPOINT_SCENE !== env.RUNPOD_ENDPOINT_ID && Number(env.PEACH_FALLBACK_RESERVE_USD) > 0
-    ? fallback(config, storage, env.RUNPOD_API_KEY, env.RUNPOD_ENDPOINT_SCENE, Number(env.PEACH_FALLBACK_RESERVE_USD)) : undefined
   return {
     benchmark: { renderId, accepted: config.accepted }, loras: [],
     endpoints: [
       { provider: 'spicyapi', model: SPICY_STILL, task: 'still', tier: 'value', content_label: 'uncensored', verified: true },
-      ...(cfg.PEACH_BENCHMARK_ROUTE === 'quality' ? [] : [
-        { provider: 'spicyapi', model: SPICY_VIDEO, task: 'video', tier: 'value', content_label: 'uncensored', verified: true } as const,
-      ]),
-      { provider: 'sogni', model: SOGNI_VIDEO, task: 'video', tier: 'quality', content_label: 'uncensored', verified: true },
-      ...(backup ? [{ provider: 'runpod', model: fallbackModel, task: 'video', tier: 'premium', content_label: 'uncensored', verified: true } as const] : []),
+      { provider: 'spicyapi', model: SPICY_VIDEO, task: 'video', tier: 'value', content_label: 'uncensored', verified: true },
     ],
-    adapters: { runpod: backup, spicyapi: spicy(config, cfg.SPICYAPI_KEY), sogni: sogni(config, cfg.SOGNI_API_KEY) },
+    adapters: { spicyapi: spicy(config, cfg.SPICYAPI_KEY) },
     approve: key => approval('Approve benchmark first frame', key),
     async prepare(clips, take) {
       const root = 'renders/' + renderId + '/prepared/' + take + '/'

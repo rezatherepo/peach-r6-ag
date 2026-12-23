@@ -719,6 +719,9 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     const hosted = liveBenchmark(executor, storage, { ...process.env, SPICYAPI_KEY: 'test', SOGNI_API_KEY: 'test',
       PEACH_BENCHMARK_RENDER_ID: renderId, PEACH_RESULT_HOSTS: 'assets.example', PEACH_BENCHMARK_USD: '1',
       PEACH_SWAP_RESERVE_USD: '0.1', PEACH_REVIEWED_MODELS: [SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO].join(',') })
+    expect(hosted.endpoints.map(e => e.model)).toEqual([SPICY_STILL, SPICY_VIDEO])
+    expect(hosted.adapters.sogni).toBeUndefined()
+    expect(hosted.adapters.runpod).toBeUndefined()
     const originalQuery = executor.query.bind(executor)
     const reviewer = vi.spyOn(executor, 'query').mockImplementation(async (sql, args) => {
       if (sql.startsWith('select decision from public.moderation_reviews')) return { rows: [{ decision: 'approved' }] }
