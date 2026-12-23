@@ -1,3 +1,4 @@
+import { sampleBenchmark } from '@/lib/server/renders/benchmark'
 import { expect, it, vi } from 'vitest'
 import { candidates, planShots, routeHosted, type Transport } from '@/lib/providers/hybrid'
 import type { HostedRequest } from '@/lib/providers/types'
@@ -64,4 +65,16 @@ it('binds worker frames to ordered references and uses independent weighted scor
   expect(query.mock.calls[1][1]).toEqual(['render', 'file', 'job'])
   expect(report).toMatchObject({ score: 95, slots: [[{ referenceId: 'b' }]] })
   expect(rejectReason(report, limits, ['b'], 1)).toBeNull()
+})
+
+it('samples ten frames but catches a switch outside those ten', () => {
+  const slot = Array.from({ length: 193 }, (_, index) => ({
+    ...good, index, arcfaceCosine: index === 1 ? 0.1 : 0.9,
+  }))
+  const output = sampleBenchmark([slot])
+  expect(output.sampled.map(f => f.index)).toEqual([0, 21, 43, 64, 85, 107, 128, 149, 171, 192])
+  expect(output.worst.similarity).toBe(0.1)
+  expect(output.worst.margin).toBeLessThan(0)
+  expect(output.sampled[0]).not.toHaveProperty('referenceId')
+  expect(() => sampleBenchmark([slot.slice(1)])).toThrow()
 })

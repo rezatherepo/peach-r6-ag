@@ -1,3 +1,4 @@
+import { benchmarkSummary } from '@/lib/server/renders/benchmark'
 import { bindFaces, requireFaces } from '@/lib/server/renders/consent'
 import { costPerAcceptedClip, metered } from '@/lib/server/renders/calls'
 import { candidates } from '@/lib/providers/hybrid'
@@ -216,6 +217,27 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect(detail.outputs[0].provenance).toMatchObject({ disclosure: 'AI-generated' })
     const cost = (await db.query<{ usd: number }>('select sum(cost_usd)::float as usd from provider_calls')).rows[0]
     expect(await costPerAcceptedClip(executor)).toBeCloseTo(cost.usd)
+  })
+
+  it('keeps an unpriced GPU call out of the accepted price until settlement', async () => {
+    const userId = await makeUser(db)
+    const photoId = await makeReadyPhoto(db, userId)
+    const { renderId } = await createRenderJob({ executor, userId, input: { source: 'scene',
+      sceneSlug: 'soft-focus', durationSeconds: 5, quality: '720p', photoIds: [photoId],
+      emailMeWhenReady: false, idempotencyKey: randomUUID() } })
+    await db.exec('begin')
+    try {
+      await db.query("update renders set status='ready', duration_seconds=8 where id=$1", [renderId])
+      await db.query(`insert into provider_calls(idempotency_key,render_id,provider,endpoint,shot,take,seconds,
+        loras,request_hash,content_label,status,raw_asset,cost_usd,benchmark_frames) values
+        ('fixture-gen',$1,'spicyapi','generation',0,0,8,'[]','x','uncensored','success','video',0.38,null),
+        ('fixture-swap',$1,'runpod','swap',0,0,8,'[]','y','internal','success','delivery',null,'{}')`, [renderId])
+      expect(await benchmarkSummary(executor, [renderId])).toMatchObject({
+        accepted: 1, unsettled: 1, knownUsd: 0.38, costPerAcceptedClipUsd: null,
+      })
+      await db.query("update provider_calls set cost_usd=0.07 where idempotency_key='fixture-swap'")
+      expect((await benchmarkSummary(executor, [renderId, renderId])).costPerAcceptedClipUsd).toBe(0.45)
+    } finally { await db.exec('rollback') }
   })
 
   it('requires verified per-slot explicit consent and honors revocation before submission', async () => {

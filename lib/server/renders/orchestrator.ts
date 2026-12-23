@@ -1,3 +1,4 @@
+import { sampleBenchmark } from './benchmark'
 import { startHosted, type HostedGeneration } from './hosted'
 import { requireFaces } from './consent'
 import { rejectReason, type Review } from './quality'
@@ -685,6 +686,11 @@ export async function orchestrateRender(params: {
 
       await settleCall(executor, callKey, 'success', benchmark ? undefined : pollRes.costUsd, pollRes.outputs.clean1080Key)
 
+      if (benchmark) {
+        const evidence = sampleBenchmark(pollRes.frameMetrics)
+        await executor.query('update public.provider_calls set benchmark_frames=$2::jsonb where idempotency_key=$1',
+          [callKey, JSON.stringify(evidence)])
+      }
       if (params.review) {
         const report = await params.review.inspect(pollRes.outputs.clean1080Key, [...references], pollRes.frameMetrics, submitted.jobId)
         const frames = 'frame_count' in templateInfo.metadata ? templateInfo.metadata.frame_count : 0

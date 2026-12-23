@@ -47,7 +47,7 @@ const dimension = z.number().min(0).max(100)
 const dimensions = z.object({
   character: dimension, motion: dimension, temporal: dimension, scene: dimension, lighting: dimension,
 })
-const measurements = z.array(z.array(frame.omit({ referenceId: true })))
+export const measurements = z.array(z.array(frame.omit({ referenceId: true })))
 
 // An independent trusted reviewer supplies the five normalized scores for this take.
 // Never derive a passing quality score from the provider's average similarity.
