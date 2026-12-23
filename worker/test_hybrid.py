@@ -59,3 +59,28 @@ def test_frame_metrics():
     change[0] += 1
     frozen, _ = _measure(255-image, mask, face, (change, other), refs, 0, prev)
     assert frozen["expressionRetention"] == 0 and frozen["flicker"] == 1 and frozen["jitter"] > 0
+
+def test_trial_only_delivers_480p(tmp_path):
+    import json
+    import shutil
+    from faceswap_handler import handle_job
+    clip = tmp_path / "source.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=480x854:r=24",
+                    "-frames:v", "193", "-c:v", "libx264", str(clip)], check=True)
+    meta = tmp_path / "meta.json"
+    meta.write_text(json.dumps({"width": 480, "height": 854, "fps": 24, "frame_count": 193,
+        "actor_count": 1, "acceptance": {"status": "pass"}, "authoring_warnings": [],
+        "actors": [{"actor_id": "actor_1", "ref_frame": 0, "ref_pos": 0, "mask_video_path": "masks/actor_1.mp4"}]}))
+    event = {"input": {"render_id": "trial", "duration": "8s", "quality": "480p", "template_slug": "benchmark-solo",
+        "template_video_url": clip.as_uri(), "metadata_url": meta.as_uri(), "produce_both_masters": False,
+        "photos": [meta.as_uri()], "mask_urls": [clip.as_uri()],
+        "face_map": [{"slot": 0, "actor": "actor_1", "frame": 0, "position": 0}],
+        "output_keys": {"preview_480": "preview_480.mp4", "poster": "poster.jpg"},
+        "output_put_urls": {"preview_480": (tmp_path / "trial.mp4").as_uri(), "poster": (tmp_path / "poster.jpg").as_uri()}}}
+    result = handle_job(event, swap_runner=lambda video, photos, info, out, *args: shutil.copyfile(video, out),
+                        upscale_runner=lambda *args: pytest.fail("upscale attempted"), compute_arcface=False)
+    assert set(result["output_bytes"]) == {"preview_480", "poster"}
+    assert "clean_1080_key" not in result
+    event["input"]["produce_both_masters"] = True
+    with pytest.raises(ValueError, match="480p"):
+        handle_job(event)

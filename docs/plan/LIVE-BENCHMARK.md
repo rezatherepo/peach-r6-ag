@@ -2,29 +2,35 @@
 
 **Status — Track A simulated, Track B blocked.** No provider job, live output, measured price or calibrated threshold is claimed. The local preflight lists missing settings without printing secrets (.qa/logs/live-preflight.log:1). The end-to-end fixture simulates network responses, review and GPU output (tests/server/renders.test.ts:698-770).
 
+## Approved pilot restrictions
+
+The first trial is paused for owner confirmation. Enforce one staging UUID and one verified adult, frontal, solo reference. Confirm the vault evidence and private deployment before authorizing any call. Generation is SpicyAPI only with a $4 ceiling and at most ten reservations. Reserve $0.50 for a single RunPod swap and hold $0.50 as unused contingency. Provider-side caps must be confirmed separately. Stop before funding if the minimum top-up exceeds $5. Do not top up automatically.
+
+The 480p worker requires normalized 480×854 portrait footage and a single slot. It produces a labeled preview and poster without upscaling. Deploy migration 0008 and the matching worker before any trial. The synthetic QA limits are provisional and unvalidated. No second route is enabled in this profile. A future Sogni comparison requires a passed value clip, more than $1.50 remaining after reconciliation, a new UUID and separate accounting within the original overall ceiling.
+
 ## What the first trial measures
 
 Use one fully clothed, nonsexual, fictional portrait in a library, an authorized adult reference, and a private staging account. The generator receives a generated frame. The swap worker receives a separately signed approved reference (lib/server/providers/live.ts:6-18,68-104,110-145, lib/server/renders/orchestrator.ts:473-494,581-614).
 
 The default value trial uses [SpicyAPI Z-Image Turbo LoRA](https://spicyapi.ai/models/z-image-turbo-lora/text-to-image) with no custom weights, then [Wan 2.2 LoRA](https://spicyapi.ai/models/wan-2-2-lora) at 480p. Wan accepts 5 or 8 seconds. The benchmark requests one native eight-second clip. A separate quality trial can use [Sogni Wan 3](https://docs.sogni.ai/models/wan-3-uncensored/) at 720p through the [official SDK](https://docs.sogni.ai/sogni-sdk/). Only the benchmark changes normal routing order. The public beta remains at five seconds (lib/server/renders/hosted.ts:34-46, lib/server/providers/benchmark.ts:59-75, templates/beta/catalog_map.json:1-26).
 
-The optional RunPod generation endpoint is last. The FaceFusion swap still runs on its own RunPod endpoint. A definitive no-charge failure can advance to another endpoint. An ambiguous response or a charged failure stops the chain (lib/providers/hybrid.ts:32-50, lib/server/providers/fallback.ts:1-51). [SpicyAPI quotes](https://docs.spicyapi.ai/docs/quotes-and-compatibility) bind the price. [Task settlement](https://docs.spicyapi.ai/docs/tasks) determines the actual provider charge, including any charged refusal.
+RunPod generation is disabled for the approved trial. The FaceFusion swap still runs on its own RunPod endpoint. A definitive no-charge failure can advance to another endpoint. An ambiguous response or a charged failure stops the chain (lib/providers/hybrid.ts:32-50, lib/server/providers/fallback.ts:1-51). [SpicyAPI quotes](https://docs.spicyapi.ai/docs/quotes-and-compatibility) bind the price. [Task settlement](https://docs.spicyapi.ai/docs/tasks) determines the actual provider charge, including any charged refusal.
 
 ## Checklist for an authorized operator
 
-1. Isolate staging Postgres, R2 and pg-boss. Use Node 22+ for the pinned Sogni SDK. Apply SQL migrations 0001–0007 in order to a new database or only outstanding migrations to an existing deployment. Seed the catalog. Use a staging-only worker with access to verified FaceFusion weights and an authorized ArcFace encoder. No staging migration or live deployment was executed in this sprint.
+1. Isolate staging Postgres, R2 and pg-boss. Use Node 22+ for the pinned Sogni SDK. Apply SQL migrations 0001–0008 in order to a new database or only outstanding migrations to an existing deployment. Seed the catalog. Use a staging-only worker with access to verified FaceFusion weights and an authorized ArcFace encoder. No staging migration or live deployment was executed in this sprint.
 2. Record the verified adult grant for one single-face photo and one solo scene. Require owner and requester checks, the correct likeness scope, explicit permission when applicable, a separate benchmark grant, expiry and purge deadline. Keep the vault record private. An unchecked or replaced photo revokes prior grants (supabase/migrations/0005_face_consent.sql:8-31, supabase/migrations/0007_consent_lifecycle.sql:1-32, lib/server/renders/stage.ts:5-26). Evidence verification and actual storage deletion at expiry still require an operator. A deadline alone does not purge any bytes.
 3. Configure the following through the deployment secret manager. Keep secrets out of chat, version control and logs.
 
 |Settings|Purpose|
 |---|---|
 |PEACH_STAGE, PEACH_BENCHMARK_RENDER_ID, PEACH_BENCHMARK_CONSENT_ID|Use staging, a fresh UUID for the trial and the trusted grant UUID. Disable PIPELINE_MOCK.|
-|SPICYAPI_KEY, SOGNI_API_KEY, RUNPOD_API_KEY, RUNPOD_ENDPOINT_ID|Generation keys and the dedicated swap endpoint. Also supply private R2 credentials and DATABASE_URL.|
-|PEACH_REVIEWED_MODELS|Comma-separated exact endpoint IDs. Only include models cleared for the intended use. The client requires alibaba/z-image-turbo-lora/text-to-image, alibaba/wan-2.2-lora/image-to-video and wan3.0-spicy-video.|
+|SPICYAPI_KEY, RUNPOD_API_KEY, RUNPOD_ENDPOINT_ID|Generation keys and the dedicated swap endpoint. Also supply private R2 credentials and DATABASE_URL.|
+|PEACH_REVIEWED_MODELS|Comma-separated exact endpoint IDs. Only include models cleared for the intended use. Only alibaba/z-image-turbo-lora/text-to-image and alibaba/wan-2.2-lora/image-to-video are required.|
 |PEACH_RESULT_HOSTS|Comma-separated exact HTTPS result hostnames confirmed through the vendors. Redirects are refused.|
 |PEACH_BENCHMARK_USD, PEACH_SWAP_RESERVE_USD|Owner-approved total trial allowance and GPU reserve. Set provider-side caps independently. Sogni estimates and GPU reserves are not guaranteed maximum charges.|
-|PEACH_BENCHMARK_ROUTE|Use value first. Use quality only for a separately funded comparison with a fresh render ID.|
-|RUNPOD_ENDPOINT_SCENE, PEACH_FALLBACK_RESERVE_USD|Optional separate fallback for generation. Also review and allow wan22_remix_v3_scene_video.|
+|PEACH_BENCHMARK_ROUTE|Only value is enabled for this trial.|
+|RUNPOD_ENDPOINT_SCENE, PEACH_FALLBACK_RESERVE_USD|Leave these unset for the value-only trial.|
 |PEACH_QA_LIMITS|Server-side JSON containing similarity, margin, flicker, jitter, seam, skinDelta and expressionRetention. Use validated values from held-out, authorized footage. Synthetic test values are unsuitable.|
 
 See scripts/worker.ts:19-44, lib/server/providers/benchmark.ts:8-85 and lib/server/renders/quality.ts:12-44. The preflight only checks variable presence. It never logs into a provider.
@@ -34,7 +40,7 @@ See scripts/worker.ts:19-44, lib/server/providers/benchmark.ts:8-85 and lib/serv
 From the repo root with staging variables injected, first run this read-only check.
 
 ```powershell
-node --conditions=react-server --import tsx scripts/benchmark-report.ts
+node --env-file=.env.local --conditions=react-server --import tsx scripts/benchmark-report.ts
 ```
 
 Only after financial approval and reviewer readiness, start the isolated worker and enqueue once from another terminal. The second command can trigger paid work. A duplicate render UUID cannot create a second job (scripts/stage-benchmark.ts:1-17, lib/server/renders/stage.ts:5-26).
@@ -50,7 +56,7 @@ For final review, retain scores.assetKey and scores.jobId and supply independent
 
 ## Evidence and decision
 
-Run the same report with the full cohort of render UUIDs, including failed attempts. Match every external_id to a settled provider record. Reconcile RunPod generation and swap against actual invoices before recording cost_usd. The timer-derived GPU estimate is excluded from measured benchmark cost (worker/faceswap_handler.py:332-342, lib/server/renders/orchestrator.ts:685-696).
+Run the same report with the full cohort of render UUIDs, including failed attempts. Match every external_id to a settled provider record. Reconcile each call against the actual invoice. Store the final cost_usd and a private invoice_ref for each row. A missing reference leaves the measured cost unknown. The timer-derived GPU estimate is excluded from measured benchmark cost (worker/faceswap_handler.py:332-342, lib/server/renders/orchestrator.ts:685-696).
 
 ```powershell
 node --conditions=react-server --import tsx scripts/benchmark-report.ts $env:PEACH_BENCHMARK_RENDER_ID

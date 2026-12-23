@@ -215,14 +215,17 @@ async function finalizeRenderSuccess(params: {
       })
     }
     const outRows: Array<{
-      kind: 'preview_720' | 'clean_1080' | 'poster'
+      kind: 'preview_480' | 'preview_720' | 'clean_1080' | 'poster'
       key: string
       width: number
       height: number
       bytes: number | null
       watermarked: boolean
       codec: string
-    }> = [
+    }> = params.benchmark ? [{
+      kind: 'preview_480', key: outputs.preview720Key, width: 480, height: 854,
+      bytes: outputs.bytes?.preview720 ?? null, watermarked: true, codec: 'h264',
+    }] : [
       {
         kind: 'preview_720',
         key: outputs.preview720Key,
@@ -246,8 +249,8 @@ async function finalizeRenderSuccess(params: {
       outRows.push({
         kind: 'poster',
         key: outputs.posterKey,
-        width: 720,
-        height: 1280,
+        width: params.benchmark ? 480 : 720,
+        height: params.benchmark ? 854 : 1280,
         bytes: outputs.bytes?.poster ?? null,
         watermarked: false,
         codec: 'jpeg',
@@ -275,7 +278,7 @@ async function finalizeRenderSuccess(params: {
       progress: 100,
       message: 'Render complete',
       outputKeyPreview: outputs.preview720Key,
-      outputKeyClean: outputs.clean1080Key,
+      outputKeyClean: params.benchmark ? null : outputs.clean1080Key,
       posterKey: outputs.posterKey ?? null,
       providerCostUsd: params.costUsd ?? null,
       data: outputs.audioKey ? { audio_key: outputs.audioKey } : null,
@@ -428,7 +431,7 @@ export async function orchestrateRender(params: {
     // Resolve template contract (fallback to beta-explicit-solo/5s for freeform mock)
     const benchmark = params.hosted?.benchmark
     if (Boolean(benchmark) !== (render.idempotency_key === 'benchmark:' + renderId)) throw Error('Benchmark configuration mismatch')
-    if (benchmark && (benchmark.renderId !== renderId || render.duration_seconds !== 8 ||
+    if (benchmark && (benchmark.renderId !== renderId || render.duration_seconds !== 8 || render.quality !== '480p' ||
       render.source !== 'scene' || provider.name !== 'runpod')) throw Error('Invalid staged benchmark')
     const base = benchmark ? {
       metadata: { actor_count: 1 }, templateSlug: 'benchmark-solo', duration: '8s' as const,
@@ -501,8 +504,9 @@ export async function orchestrateRender(params: {
       })) : undefined
       const outputId = take ? renderId + '/take-' + take : renderId
       // Contract v2: presign template GET URLs (scenes bucket) and output PUT URLs (renders bucket)
-      const preview720Key = renderPreview720Key(outputId)
-      const clean1080Key = renderClean1080Key(outputId)
+      // The v2 internal preview/master fields alias one private asset in 480p trials.
+      const preview720Key = benchmark ? 'renders/' + outputId + '/preview_480.mp4' : renderPreview720Key(outputId)
+      const clean1080Key = benchmark ? preview720Key : renderClean1080Key(outputId)
       const posterKey = renderPosterKey(outputId)
       let templateVideoUrl: string | undefined
       let metadataUrl: string | undefined
@@ -557,7 +561,7 @@ export async function orchestrateRender(params: {
               expiresIn: PRESIGN_WORKER_TTL_SECONDS,
             })
           ).url
-          clean1080PutUrl = (
+          clean1080PutUrl = benchmark ? preview720PutUrl : (
             await storage.createPresignedPutUrl({
               bucket: 'renders',
               key: clean1080Key,
@@ -713,7 +717,7 @@ export async function orchestrateRender(params: {
           to: 'postprocessing',
           stage: 'postprocessing',
           progress: 86,
-          message: 'Finalizing preview and clean 1080p masters',
+          message: benchmark ? 'Finalizing 480p benchmark' : 'Finalizing preview and clean 1080p masters',
         }),
       )
 

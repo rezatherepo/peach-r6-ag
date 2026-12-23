@@ -609,6 +609,8 @@ export type OrderRow = typeof orders.$inferSelect
 export type PeachLedgerRow = typeof peachLedger.$inferSelect
 export type NotificationRow = typeof notifications.$inferSelect
 export const providerCalls = pgTable('provider_calls', {
+  invoiceRef: text('invoice_ref'),
+  chargedRefusal: boolean('charged_refusal').notNull().default(false),
   externalId: text('external_id'),
   authorizedUsd: numeric('authorized_usd', { precision: 14, scale: 6 }),
   benchmarkFrames: jsonb('benchmark_frames'),

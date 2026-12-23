@@ -139,6 +139,7 @@ export function buildRunpodSubmitPayload(job: SwapJobInput) {
     throw new Error('Missing signed worker URL')
   }
   const defaults = job.defaults ?? lockedSwapDefaultsForActors(Math.max(1, job.photos.length))
+  const trial = job.quality === '480p' && job.templateSlug === 'benchmark-solo'
   const out = job.outputs ?? {
     preview720Key: renderPreview720Key(job.renderId),
     clean1080Key: renderClean1080Key(job.renderId),
@@ -157,20 +158,20 @@ export function buildRunpodSubmitPayload(job: SwapJobInput) {
       audio_url: job.audioUrl ?? null,
       photos: job.photos,
       quality: job.quality,
-      produce_both_masters: true as const,
-      upscale_path: 'path_e_real_esrgan_x2' as const,
+      produce_both_masters: !trial,
+      upscale_path: trial ? null : 'path_e_real_esrgan_x2',
       swap_defaults: {
         mode: defaults.mode,
         variant: defaults.variant,
         pixel_boost: defaults.pixelBoost,
         photos_per_actor: defaults.photosPerActor,
       },
-      output_keys: {
+      output_keys: trial ? { preview_480: out.preview720Key, poster: out.posterKey } : {
         preview_720: out.preview720Key,
         clean_1080: out.clean1080Key,
         poster: out.posterKey,
       },
-      output_put_urls: {
+      output_put_urls: trial ? { preview_480: out.preview720PutUrl, poster: out.posterPutUrl } : {
         preview_720: out.preview720PutUrl ?? null,
         clean_1080: out.clean1080PutUrl ?? null,
         poster: out.posterPutUrl ?? null,
@@ -446,7 +447,8 @@ export class RealSwapProvider implements SwapProvider {
       status?: string
       error?: string
       output?: {
-        output_bytes?: { preview_720: number; clean_1080: number; poster: number }
+        output_bytes?: { preview_480?: number; preview_720?: number; clean_1080?: number; poster: number }
+        preview_480_key?: string
         preview_720_key?: string
         clean_1080_key?: string
         poster_key?: string
@@ -464,6 +466,13 @@ export class RealSwapProvider implements SwapProvider {
         return { status: 'running' }
       case 'COMPLETED':
         if (data.output?.disclosure !== 'AI-generated') return { status: 'failed', error: 'Missing AI disclosure' }
+        if (data.output.preview_480_key && data.output.poster_key && !data.output.clean_1080_key && !data.output.preview_720_key) {
+          const size = data.output.output_bytes?.preview_480
+          return { status: 'succeeded', frameMetrics: data.output.frame_metrics, outputs: {
+            preview720Key: data.output.preview_480_key, clean1080Key: data.output.preview_480_key,
+            posterKey: data.output.poster_key, bytes: { preview720: size, clean1080: size, poster: data.output.output_bytes?.poster },
+          } }
+        }
         if (![data.output?.preview_720_key, data.output?.clean_1080_key, data.output?.poster_key]
           .every(key => typeof key === 'string' && key.trim())) {
           return { status: 'failed', error: 'Incomplete worker outputs' }

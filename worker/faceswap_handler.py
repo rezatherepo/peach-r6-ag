@@ -209,6 +209,15 @@ def _check_frames(path: Path, expected: int) -> None:
         raise ValueError(f"Corrupt or truncated stream: {path.name}")
 
 
+def _check_trial_size(path: Path) -> None:
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=width,height", "-of", "csv=p=0", str(path),
+    ], capture_output=True, text=True, check=True)
+    if probe.stdout.strip() != "480,854":
+        raise ValueError("Benchmark requires a 480x854 stream")
+
+
 def _check_metadata(meta: dict, count: int, duration: str) -> None:
     approval = meta.get("acceptance") or {}
     if not (approval.get("status") == "pass" or
@@ -248,7 +257,12 @@ def handle_job(
 
     output_keys = inp.get("output_keys") or {}
     output_put_urls = inp.get("output_put_urls") or {}
-    required = ("preview_720", "clean_1080", "poster")
+    trial = inp.get("template_slug") == "benchmark-solo"
+    if trial and (inp.get("quality") != "480p" or inp.get("produce_both_masters") is not False
+                  or inp.get("upscale_path") or not inp.get("face_map") or len(photo_urls) != 1
+                  or inp.get("duration") != "8s"):
+        raise ValueError("Invalid 480p benchmark contract")
+    required = ("preview_480", "poster") if trial else ("preview_720", "clean_1080", "poster")
     for mapping in (output_keys, output_put_urls):
         if any(not isinstance(mapping.get(k), str) or not mapping[k].strip() for k in required):
             raise ValueError("Missing output key or PUT URL")
@@ -279,6 +293,8 @@ def handle_job(
             _check_face_map(inp["face_map"], meta, mode)
         template_video = _download_url(template_video_url, tpl_dir / "video.mp4")
         _check_frames(template_video, meta["frame_count"])
+        if trial:
+            _check_trial_size(template_video)
         for actor, murl in zip(meta["actors"], mask_urls, strict=True):
             mask = _download_url(murl, tpl_dir / actor["mask_video_path"])
             _check_frames(mask, meta["frame_count"])
@@ -302,29 +318,36 @@ def handle_job(
         else:
             shutil.copy2(swapped_raw, swapped_720)
 
-        up_runner = upscale_runner or _default_upscale_runner
-        up_runner(swapped_720, clean_1080, work_dir)
+        if not trial:
+            up_runner = upscale_runner or _default_upscale_runner
+            up_runner(swapped_720, clean_1080, work_dir)
 
         if "face_map" in inp:
             _disclose(swapped_720, render_id)
-            _disclose(clean_1080, render_id)
+            if not trial:
+                _disclose(clean_1080, render_id)
         post_runner = poster_runner or _default_poster_runner
         post_runner(swapped_720, poster_jpg)
 
         _check_frames(swapped_720, meta["frame_count"])
-        _check_frames(clean_1080, meta["frame_count"])
+        if trial:
+            _check_trial_size(swapped_720)
+        else:
+            _check_frames(clean_1080, meta["frame_count"])
         frame_metrics = None
         if compute_arcface and "face_map" in inp:
             from frame_quality import inspect_frames
-            frame_metrics = inspect_frames(template_video, clean_1080, photo_slots, meta)
+            frame_metrics = inspect_frames(template_video, swapped_720 if trial else clean_1080, photo_slots, meta)
             values = [sample["arcfaceCosine"] for slot in frame_metrics for sample in slot]
             arcface_mean = sum(values) / len(values)
         else:
             arcface_mean = _compute_arcface_mean(swapped_720, photo_slots, meta_path) if compute_arcface else None
         sizes = {}
-        for key, path, mime in (("preview_720", swapped_720, "video/mp4"),
-                                ("clean_1080", clean_1080, "video/mp4"),
-                                ("poster", poster_jpg, "image/jpeg")):
+        targets = [("preview_480" if trial else "preview_720", swapped_720, "video/mp4")]
+        if not trial:
+            targets.append(("clean_1080", clean_1080, "video/mp4"))
+        targets.append(("poster", poster_jpg, "image/jpeg"))
+        for key, path, mime in targets:
             size = path.stat().st_size
             if not size or _put_url(output_put_urls[key], path, mime) != size:
                 raise RuntimeError(f"Upload length mismatch: {key}")
@@ -334,8 +357,7 @@ def handle_job(
 
         return {
             "disclosure": "AI-generated" if "face_map" in inp else None,
-            "preview_720_key": output_keys["preview_720"],
-            "clean_1080_key": output_keys["clean_1080"],
+            **{key + "_key": output_keys[key] for key in required if key != "poster"},
             "poster_key": output_keys["poster"],
             "output_bytes": sizes,
             "cost_usd": cost_usd,

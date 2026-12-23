@@ -21,12 +21,12 @@ export async function reserveCall(db: SqlQueryClient, key: string, call: Call) {
 }
 
 export async function settleCall(db: SqlQueryClient, key: string, status: 'success' | 'refused' | 'failed',
-  cost?: number, rawAsset?: string) {
+  cost?: number, rawAsset?: string, chargedRefusal = false) {
   if (rawAsset && /[:?#]/.test(rawAsset)) throw Error('Expected private object key')
   await db.query(
-    `update public.provider_calls set status=$2, cost_usd=$3, raw_asset=$4,
+    `update public.provider_calls set status=$2, cost_usd=$3, raw_asset=$4, charged_refusal=$5,
       latency_ms=greatest(0, extract(epoch from clock_timestamp()-started_at)*1000)::bigint
-     where idempotency_key=$1 and status='pending'`, [key, status, cost ?? null, rawAsset ?? null])
+     where idempotency_key=$1 and status='pending'`, [key, status, cost ?? null, rawAsset ?? null, chargedRefusal])
 }
 
 export function metered(db: SqlQueryClient, send: Transport): Transport {
@@ -35,7 +35,8 @@ export function metered(db: SqlQueryClient, send: Transport): Transport {
       model: endpoint.model, label: endpoint.content_label, payload: request.assetKey })
     if (!reserved) throw Error('Reconcile existing submission')
     const result = await send(endpoint, request, key)
-    await settleCall(db, key, result.status, result.costUsd, result.status === 'success' ? result.rawAsset : undefined)
+    await settleCall(db, key, result.status, result.costUsd, result.status === 'success' ? result.rawAsset : undefined,
+      result.status === 'failed' && result.chargedRefusal === true)
     return result
   }
 }

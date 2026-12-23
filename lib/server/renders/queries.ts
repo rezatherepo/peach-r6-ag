@@ -66,7 +66,7 @@ type RawOutputRow = {
 }
 
 function deliveryKey(renderId: string, kind: string, key: string) {
-  const name = kind === 'preview_720' ? 'preview_720.mp4' :
+  const name = kind === 'preview_480' ? 'preview_480.mp4' : kind === 'preview_720' ? 'preview_720.mp4' :
     kind === 'clean_1080' ? 'clean_1080.mp4' : kind === 'poster' ? 'poster.jpg' : null
   return name && ['', 'take-1/', 'take-2/'].some(prefix => key === 'renders/' + renderId + '/' + prefix + name)
 }

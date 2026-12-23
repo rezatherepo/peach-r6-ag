@@ -94,7 +94,7 @@ export function spicy(config: LiveConfig, apiKey: string): Transport {
       if (task.cost > quote.maxCharge) throw Error('Settlement above quote')
       if (task.state === 'failed' || task.state === 'expired') {
         if (task.errorCode === 'content_rejected' && !task.cost) return { status: 'refused', costUsd: 0 }
-        return { status: 'failed', costUsd: task.cost }
+        return { status: 'failed', costUsd: task.cost, chargedRefusal: task.errorCode === 'content_rejected' }
       }
       const source = task.output?.assets?.[0]?.url
       if (task.state !== 'succeeded' || !source) throw Error('Unresolved provider output')

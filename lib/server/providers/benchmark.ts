@@ -75,6 +75,7 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
       }
       const metadataKey = root + 'metadata.json'
       const metadata = JSON.parse((await storage.getBuffer({ bucket: 'renders', key: metadataKey })).toString('utf8'))
+      if (metadata.width !== 480 || metadata.height !== 854) throw Error('Expected 480x854 benchmark')
       if (metadata.sourceKey !== clips[0]) throw Error('Prepared source mismatch')
       return { metadata, metadataKey, videoKey: root + 'video.mp4', maskKeys: [root + 'masks/actor_1.mp4'], audioKey: null }
     },

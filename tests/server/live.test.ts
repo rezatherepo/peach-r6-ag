@@ -84,3 +84,18 @@ it('uses the isolated generation endpoint last and leaves its invoice unknown', 
   expect(c.fetch.mock.calls[0][0]).toBe('https://api.runpod.ai/v2/generation/run')
   expect(c.accepted).toHaveBeenCalledWith(expect.any(String), 'g')
 })
+
+it('distinguishes charged refusals from free rejections', async () => {
+  for (const cost of ['0.00', '0.05']) {
+    const c = config()
+    const reply = (data: unknown) => Response.json({ code: 200, data })
+    c.fetch.mockReset()
+      .mockResolvedValueOnce(reply({ quoteId: 'q', estimatedCost: '0.05', maxCharge: '0.05' }))
+      .mockResolvedValueOnce(reply({ taskId: 'job' }))
+      .mockResolvedValueOnce(reply({ taskId: 'job', settled: true, state: 'failed', errorCode: 'content_rejected', cost }))
+    const result = await spicy(c, 'test')(endpoint, request, 'key')
+    expect(result).toEqual(cost === '0.00' ? { status: 'refused', costUsd: 0 }
+      : { status: 'failed', chargedRefusal: true, costUsd: 0.05 })
+    expect(c.storage.putBuffer).not.toHaveBeenCalled()
+  }
+})

@@ -1,6 +1,6 @@
 # Database Schema — Peach Studio
 
-Apply the SQL migrations in `supabase/migrations/` in order, through `0007_consent_lifecycle.sql`.
+Apply the SQL migrations in `supabase/migrations/` in order, through `0008_benchmark_delivery.sql`.
 Typed mirror: `lib/db/schema.ts` (Drizzle). Seed: `lib/db/seed.ts` + `scripts/seed.ts`.
 PGLite coverage lives in `tests/db/migrations.test.ts` and `tests/server/renders.test.ts`.
 

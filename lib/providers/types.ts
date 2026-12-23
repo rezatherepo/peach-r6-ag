@@ -183,4 +183,4 @@ export type HostedRequest = {
 export type HostedResult =
   | { status: 'success'; rawAsset: string; costUsd: number | undefined }
   | { status: 'refused'; costUsd: 0 }
-  | { status: 'failed'; costUsd: number }
+  | { status: 'failed'; costUsd: number; chargedRefusal?: boolean }

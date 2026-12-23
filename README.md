@@ -51,7 +51,7 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
 | `components/` | Shared UI (`peach-ui.tsx`, `photo-picker.tsx`, `growth-overlays.tsx`, `ui/*`) |
 | `lib/` | Demo and API contexts (`user-context`, `renders-context`, `photos-context`), catalog + pricing (`data.ts`, `pricing.ts`), `env.ts`, `flags.ts`, `analytics.ts`, `i18n.tsx` |
 | `lib/db/` | Drizzle schema, DB client, seed SQL builders |
-| `supabase/migrations/` | SQL migrations (0001–0007) |
+| `supabase/migrations/` | SQL migrations (0001–0008) |
 | `scripts/` | Catalog seed and pg-boss worker |
 | `tests/` | Vitest unit + DB migration/RLS tests |
 | `docs/` | ADRs and schema docs |

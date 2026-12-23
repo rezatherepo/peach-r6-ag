@@ -14,7 +14,7 @@ export async function stageBenchmark(db: SqlExecutor, renderId: string, consentI
           and p.processed_key is not null and p.status='ready' and p.deleted_at is null for share of p,c
        ), job as (
         insert into public.renders(id,user_id,kind,source,scene_id,quality,status,duration_seconds,has_photo,idempotency_key)
-        select $2::uuid,user_id,'video','scene',scene_id,'720p','queued',8,true,'benchmark:'||$2::text from approved
+        select $2::uuid,user_id,'video','scene',scene_id,'480p','queued',8,true,'benchmark:'||$2::text from approved
         returning id
        )
        insert into public.render_inputs(render_id,role,photo_id)

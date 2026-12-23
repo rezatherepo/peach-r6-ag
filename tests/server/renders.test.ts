@@ -137,6 +137,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.exec(readFileSync('supabase/migrations/0005_face_consent.sql', 'utf8'))
     await db.exec(readFileSync('supabase/migrations/0006_live_benchmark.sql', 'utf8'))
     await db.exec(readFileSync('supabase/migrations/0007_consent_lifecycle.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/0008_benchmark_delivery.sql', 'utf8'))
     executor = createPgliteExecutor(db)
   }, 30_000)
 
@@ -256,6 +257,8 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
         accepted: 1, unsettled: 1, knownUsd: 0.38, costPerAcceptedClipUsd: null,
       })
       await db.query("update provider_calls set cost_usd=0.07 where idempotency_key='fixture-swap'")
+      expect((await benchmarkSummary(executor, [renderId])).costPerAcceptedClipUsd).toBeNull()
+      await db.query("update provider_calls set invoice_ref='fixture' where render_id=$1", [renderId])
       expect((await benchmarkSummary(executor, [renderId, renderId])).costPerAcceptedClipUsd).toBe(0.45)
     } finally { await db.exec('rollback') }
   })
@@ -695,6 +698,34 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect(verifyWebhookSignature(body, 'sha256=deadbeef', secret)).toBe(false)
   })
 
+  it.each([[9, 3.99, 0.02], [10, 0, 0.01]])('blocks a quote beyond generation limits after %i calls',
+    async (count, spend, next) => {
+      const userId = await makeUser(db)
+      const photoId = await makeReadyPhoto(db, userId)
+      const { renderId } = await createRenderJob({ executor, userId, input: { source: 'scene',
+        sceneSlug: 'soft-focus', durationSeconds: 5, quality: '720p', photoIds: [photoId],
+        emailMeWhenReady: false, idempotencyKey: randomUUID() } })
+      const key = randomUUID()
+      await db.query(`insert into provider_calls(idempotency_key,render_id,provider,endpoint,shot,take,seconds,
+        loras,request_hash,content_label,status,authorized_usd)
+        select case when i=0 then $1 else $1||i::text end,$2,'spicyapi','generation',0,0,8,'[]','hash',
+        'uncensored','pending',case when i=0 then null when i=1 then $4::numeric else 0 end
+        from generate_series(0,$3::int) as i`, [key, renderId, count, spend])
+      const hosted = liveBenchmark(executor, {} as R2Storage, { ...process.env, SPICYAPI_KEY: 'fixture',
+        PEACH_BENCHMARK_RENDER_ID: renderId, PEACH_RESULT_HOSTS: 'assets.example', PEACH_BENCHMARK_USD: '5',
+        PEACH_SWAP_RESERVE_USD: '0.50', PEACH_REVIEWED_MODELS: [SPICY_STILL, SPICY_VIDEO].join(',') })
+      const fake = vi.fn().mockResolvedValue(Response.json({ code: 200, data: {
+        quoteId: 'q', estimatedCost: String(next), maxCharge: String(next),
+      } }))
+      vi.stubGlobal('fetch', fake)
+      try {
+        await expect(hosted.adapters.spicyapi!(hosted.endpoints[0],
+          { renderId, task: 'still', shot: 0, take: 0, seconds: 0, loras: [], assetKey: 'scene' }, key))
+          .rejects.toThrow('budget')
+        expect(fake).toHaveBeenCalledTimes(1)
+      } finally { vi.unstubAllGlobals() }
+    })
+
   it('exercises the eight-second staging worker through quote, copy, swap and full-frame review', async () => {
     const userId = await makeUser(db)
     const photo = await makeReadyPhoto(db, userId)
@@ -706,6 +737,8 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await stageBenchmark(executor, renderId, grant)
     const root = 'renders/' + renderId + '/'
     const metadata = JSON.parse(readFileSync('templates/beta/beta-explicit-solo/5s/metadata.json', 'utf8'))
+    metadata.width = 480
+    metadata.height = 854
     metadata.frame_count = 193
     metadata.duration_seconds = 8
     metadata.shot_rules = { maxYawDegrees: 10, slowHeadMotion: true, handsClear: true, facesVisible: true }
@@ -737,13 +770,13 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
         .mockResolvedValueOnce(new Response('bytes', { headers: { 'Content-Type': type } }))
     }
     vi.stubGlobal('fetch', fake)
-    const clean1080Key = root + 'clean_1080.mp4'
+    const clean1080Key = root + 'preview_480.mp4'
     const jobId = randomUUID()
     await db.query(`insert into moderation_reviews(render_id,decision,scores) values ($1,'approved',$2::jsonb)`,
       [renderId, JSON.stringify({ assetKey: clean1080Key, jobId, motion: 95, character: 95, scene: 95, lighting: 95, temporal: 95 })])
     const provider: SwapProvider = { name: 'runpod', submit: async () => ({ jobId }), poll: async () => ({
       status: 'succeeded', costUsd: 0.01,
-      outputs: { preview720Key: root + 'preview_720.mp4', clean1080Key, posterKey: root + 'poster.jpg',
+      outputs: { preview720Key: root + 'preview_480.mp4', clean1080Key, posterKey: root + 'poster.jpg',
         bytes: { preview720: 5, clean1080: 5, poster: 5 } },
       frameMetrics: [Array.from({ length: 193 }, (_, index) => ({ index, arcfaceCosine: 0.9,
         runnerUpCosine: 0.1, flicker: 0, jitter: 0, seam: 0, skinDelta: 0, expressionRetention: 1 }))],
@@ -754,6 +787,8 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       const result = await orchestrateRender({ executor, renderId, provider, hosted, review, r2: storage })
       const detail = (await db.query('select error_message from renders where id=$1', [renderId])).rows[0]
       expect(result.status, JSON.stringify(detail)).toBe('ready')
+      expect((await db.query("select kind,width,height from render_outputs where render_id=$1 and kind<>'poster'", [renderId])).rows)
+        .toEqual([{ kind: 'preview_480', width: 480, height: 854 }])
       expect(fake).toHaveBeenCalledTimes(8)
       expect(JSON.parse(String(fake.mock.calls[5][1]?.body)).input.duration_seconds).toBe(8)
       const report = await benchmarkSummary(executor, [renderId])
