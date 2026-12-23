@@ -65,6 +65,12 @@ type RawOutputRow = {
   codec: string | null
 }
 
+function deliveryKey(renderId: string, kind: string, key: string) {
+  const name = kind === 'preview_720' ? 'preview_720.mp4' :
+    kind === 'clean_1080' ? 'clean_1080.mp4' : kind === 'poster' ? 'poster.jpg' : null
+  return name && ['', 'take-1/', 'take-2/'].some(prefix => key === 'renders/' + renderId + '/' + prefix + name)
+}
+
 function toIso(v: string | Date | null | undefined): string | null {
   if (!v) return null
   return v instanceof Date ? v.toISOString() : String(v)
@@ -203,12 +209,13 @@ export async function getRenderDetail(params: {
   const outputs = await Promise.all(
     outRes.rows.map(async out => {
       const hiddenClean = out.kind === 'clean_1080' && !row.unlocked && row.quality !== '1080p'
+      const allowed = row.status === 'ready' && !hiddenClean && deliveryKey(row.id, out.kind, out.r2_key)
       let signedUrl: string | null = null
-      if (row.status === 'ready' && !hiddenClean && storage) {
+      if (allowed && storage) {
         try {
           const signed = await storage.createPresignedGetUrl({
             bucket: 'renders',
-            key: out.r2_key,
+            key: out.r2_key, expiresIn: 120,
           })
           signedUrl = signed.url
         } catch {
@@ -218,7 +225,7 @@ export async function getRenderDetail(params: {
       return {
         id: out.id,
         kind: out.kind,
-        r2Key: hiddenClean ? null : out.r2_key,
+        r2Key: allowed ? out.r2_key : null,
         width: out.width,
         height: out.height,
         bytes: out.bytes === null ? null : Number(out.bytes),
@@ -445,7 +452,7 @@ export async function unlockRenderClean(params: {
     [row.id],
   )
   const cleanKey = outRes.rows[0]?.r2_key ?? row.output_key_clean
-  if (!cleanKey) {
+  if (!cleanKey || !deliveryKey(row.id, 'clean_1080', cleanKey)) {
     throw new RenderApiError(409, 'CLEAN_OUTPUT_MISSING', 'Clean 1080p master is not available.')
   }
 
@@ -499,7 +506,7 @@ export async function unlockRenderClean(params: {
     const storage = params.r2 ?? getR2Storage()
     const signed = await storage.createPresignedGetUrl({
       bucket: 'renders',
-      key: cleanKey,
+      key: cleanKey, expiresIn: 120,
     })
     url = signed.url
   }

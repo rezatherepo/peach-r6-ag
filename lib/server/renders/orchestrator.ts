@@ -781,7 +781,7 @@ export async function handleProviderWebhook(params: {
   costUsd?: number
 }): Promise<{ handled: boolean; renderId?: string }> {
   const res = await params.executor.query<{ id: string }>(
-    'select id from public.renders where provider = $1 and provider_job_id = $2 limit 1',
+    "select id from public.renders where provider = $1 and provider_job_id = $2 and status='rendering' limit 1",
     [params.provider, params.providerJobId],
   )
   const row = res.rows[0]
@@ -793,7 +793,7 @@ export async function handleProviderWebhook(params: {
       executor: params.executor,
       renderId: row.id,
       errorCode: 'PROVIDER_WEBHOOK_FAILED',
-      errorMessage: params.error ?? 'Provider reported failure.',
+      errorMessage: 'Provider reported failure.',
     })
   }
   return { handled: true, renderId: row.id }

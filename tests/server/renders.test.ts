@@ -18,6 +18,7 @@ vi.mock('@/lib/server/ledger', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/server/ledger')>(), createPostgresExecutor: route.executor,
 }))
 import { NextRequest } from 'next/server'
+import { POST as providerCallback } from '@/app/api/webhooks/provider/[provider]/route'
 import { GET as sceneGet } from '@/app/api/scenes/[slug]/route'
 import { POST as renderPost } from '@/app/api/renders/route'
 
@@ -139,6 +140,13 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.close()
   })
 
+  it('rejects unrelated webhook providers and unauthenticated RunPod callbacks', async () => {
+    const invoke = (provider: string) => providerCallback(new NextRequest('http://localhost/api/webhooks/provider/' + provider,
+      { method: 'POST', body: '{}' }), { params: Promise.resolve({ provider }) })
+    expect((await invoke('sogni')).status).toBe(404)
+    expect((await invoke('runpod')).status).toBe(401)
+  })
+
   it('serves 5s only and rejects 8s before creating a render or hold', async () => {
     route.executor.mockReturnValue(executor)
     route.user = await makeUser(db)
@@ -217,6 +225,12 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect((await db.query('select * from provider_calls where render_id=$1', [renderId])).rows).toHaveLength(3)
     const detail = await getRenderDetail({ executor, userId, renderId })
     expect(detail.outputs[0].provenance).toMatchObject({ disclosure: 'AI-generated' })
+    const sign = vi.fn().mockResolvedValue({ url: 'https://private.example' })
+    await db.query("update render_outputs set r2_key='renders/elsewhere/preview_720.mp4' where render_id=$1 and kind='preview_720'", [renderId])
+    const redacted = await getRenderDetail({ executor, userId, renderId, r2: { createPresignedGetUrl: sign } })
+    expect(redacted.outputs.find(o => o.kind === 'preview_720')).toMatchObject({ url: null, r2Key: null })
+    expect(sign).toHaveBeenCalledTimes(1)
+    expect(sign).toHaveBeenCalledWith({ bucket: 'renders', key: root + 'poster.jpg', expiresIn: 120 })
     const cost = (await db.query<{ usd: number }>('select sum(cost_usd)::float as usd from provider_calls')).rows[0]
     expect(await costPerAcceptedClip(executor)).toBeCloseTo(cost.usd)
   })
@@ -288,7 +302,11 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       .toEqual([{ error_message: 'Verified adult consent required for every reference' }])
     expect(submit).not.toHaveBeenCalled()
     await db.exec('set role authenticated')
-    try { await expect(db.query('select * from consent')).rejects.toThrow() }
+    try {
+      await expect(db.query('select * from consent')).rejects.toThrow()
+      await expect(db.query('select * from faces')).rejects.toThrow()
+      await expect(db.query('select * from provider_calls')).rejects.toThrow()
+    }
     finally { await db.exec('reset role') }
   })
 
