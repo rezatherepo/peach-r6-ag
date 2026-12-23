@@ -24,6 +24,9 @@ export async function requireFaces(db: SqlQueryClient, renderId: string, expecte
      join public.photos p on p.id=i.photo_id and p.user_id=r.user_id
      join public.consent c on c.id=f.consent_id and c.slot=f.slot and c.photo_id=p.id and c.scene_id=s.id
      where r.id=$1 and c.revoked_at is null and p.status='ready' and p.deleted_at is null
+       and (c.expires_at is null or c.expires_at>now())
+       and (r.idempotency_key is distinct from 'benchmark:'||r.id::text or
+         (c.benchmark_granted_at<=now() and c.expires_at>now() and c.purge_after is not null))
        and p.consent_confirmed_at is not null and c.owner_18_verified_at<=now()
        and c.requester_18_verified_at<=now() and c.likeness_granted_at<=now()
        and (s.content_label='adult' or (s.content_label='explicit' and c.explicit_granted_at<=now()))

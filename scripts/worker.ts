@@ -20,6 +20,7 @@ async function main() {
   const concurrency = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 2))
   const provider = createDefaultSwapProvider()
   const benchmarkId = process.env.PEACH_BENCHMARK_RENDER_ID
+  if (benchmarkId && process.env.PEACH_STAGE !== 'staging') throw Error('Benchmark is staging only')
   if (benchmarkId && (provider.name !== 'runpod' || !process.env.RUNPOD_API_KEY)) throw Error('Benchmark needs live swap')
   const benchmark = benchmarkId ? liveBenchmark(executor, getR2Storage(), process.env) : undefined
   const calibration = process.env.PEACH_QA_LIMITS

@@ -170,6 +170,7 @@ async function finalizeRenderSuccess(params: {
   references: string[]
   provider: string
   callKey: string
+  benchmark: boolean
   outputs: {
     preview720Key: string
     clean1080Key: string
@@ -280,6 +281,7 @@ async function finalizeRenderSuccess(params: {
       data: outputs.audioKey ? { audio_key: outputs.audioKey } : null,
     })
 
+    if (params.benchmark) return true
     await insertNotification(tx, {
       userId: render.user_id,
       type: 'render_ready',
@@ -296,7 +298,7 @@ async function finalizeRenderSuccess(params: {
     return true
   })
 
-  if (delivered) await applyReferralFirstRenderReward(executor, render.user_id, renderId)
+  if (delivered && !params.benchmark) await applyReferralFirstRenderReward(executor, render.user_id, renderId)
   return { finalStatus: 'ready' }
 }
 
@@ -392,10 +394,11 @@ export async function orchestrateRender(params: {
     quality: '480p' | '720p' | '1080p'
     status: RenderStatus
     duration_seconds: number | null
+    idempotency_key: string | null
     attempt_count: number
     scene_slug: string | null
   }>(
-    `select r.id, r.user_id, r.attempt_count, r.source, r.quality, r.status, r.duration_seconds, s.slug as scene_slug
+    `select r.id, r.user_id, r.idempotency_key, r.attempt_count, r.source, r.quality, r.status, r.duration_seconds, s.slug as scene_slug
      from public.renders r
      left join public.scenes s on s.id = r.scene_id
      where r.id = $1
@@ -424,6 +427,7 @@ export async function orchestrateRender(params: {
 
     // Resolve template contract (fallback to beta-explicit-solo/5s for freeform mock)
     const benchmark = params.hosted?.benchmark
+    if (Boolean(benchmark) !== (render.idempotency_key === 'benchmark:' + renderId)) throw Error('Benchmark configuration mismatch')
     if (benchmark && (benchmark.renderId !== renderId || render.duration_seconds !== 8 ||
       render.source !== 'scene' || provider.name !== 'runpod')) throw Error('Invalid staged benchmark')
     const base = benchmark ? {
@@ -473,7 +477,7 @@ export async function orchestrateRender(params: {
     }
     const canSign = Boolean(params.r2 || isR2Configured())
     const storage = canSign ? (params.r2 ?? getR2Storage()) : null
-    const photos = await Promise.all(
+    const signPhotos = () => Promise.all(
       photoKeys.map(async key => {
         if (!storage) {
           if (provider.name === 'runpod') throw new Error('Worker storage unavailable')
@@ -488,7 +492,7 @@ export async function orchestrateRender(params: {
     const generate = params.hosted
       ? await startHosted(executor, params.hosted, renderId, references, base.videoKey, base.duration === '8s' ? 8 : 5)
       : null
-    const defaults = lockedSwapDefaultsForActors(Math.max(1, photos.length))
+    const defaults = lockedSwapDefaultsForActors(Math.max(1, photoKeys.length))
 
     for (const take of [0, 1, 2] as const) {
       const templateInfo = generate ? { ...base, ...await generate(take) } : base
@@ -583,6 +587,7 @@ export async function orchestrateRender(params: {
         payload: [templateInfo.videoKey, photoKeys, render.quality, defaults],
       })
       if (!reserved) return { status: 'skipped' }
+      const photos = await signPhotos()
       const submitted = await provider.submit({
         renderId,
         actorCount,
@@ -727,6 +732,7 @@ export async function orchestrateRender(params: {
       await finalizeRenderSuccess({
         executor,
         renderId,
+        benchmark: Boolean(benchmark),
         checkConsent: Boolean(params.hosted) || provider.name !== 'mock',
         references,
         provider: provider.name,

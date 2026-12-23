@@ -1,3 +1,4 @@
+import { stageBenchmark } from '@/lib/server/renders/stage'
 import { benchmarkSummary } from '@/lib/server/renders/benchmark'
 import { bindFaces, requireFaces } from '@/lib/server/renders/consent'
 import { costPerAcceptedClip, metered } from '@/lib/server/renders/calls'
@@ -130,6 +131,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.exec(buildCatalogSeedSql())
     await db.exec(readFileSync('supabase/migrations/0005_face_consent.sql', 'utf8'))
     await db.exec(readFileSync('supabase/migrations/0006_live_benchmark.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/0007_consent_lifecycle.sql', 'utf8'))
     executor = createPgliteExecutor(db)
   }, 30_000)
 
@@ -238,6 +240,26 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       await db.query("update provider_calls set cost_usd=0.07 where idempotency_key='fixture-swap'")
       expect((await benchmarkSummary(executor, [renderId, renderId])).costPerAcceptedClipUsd).toBe(0.45)
     } finally { await db.exec('rollback') }
+  })
+
+  it('requires a bounded benchmark grant and prevents reactivation after photo withdrawal', async () => {
+    const userId = await makeUser(db)
+    const photo = await makeReadyPhoto(db, userId)
+    const id = randomUUID(), grant = randomUUID()
+    await db.query(`insert into consent(id,photo_id,scene_id,slot,owner_ref,evidence_ref,owner_18_verified_at,
+      requester_18_verified_at,likeness_granted_at,explicit_granted_at)
+      select $1,$2,id,'reference_1','owner','bounded',now(),now(),now(),now() from scenes where slug='soft-focus'`,
+      [grant, photo])
+    await expect(stageBenchmark(executor, id, grant)).rejects.toThrow('grant')
+    await db.query(`update consent set benchmark_granted_at=now(), expires_at=now()+interval '1 day',
+      purge_after=now()+interval '2 days' where id=$1`, [grant])
+    await stageBenchmark(executor, id, grant)
+    expect((await db.query('select duration_seconds from renders where id=$1', [id])).rows).toEqual([{ duration_seconds: 8 }])
+    await requireFaces(executor, id, [photo])
+    await db.query('update photos set consent_confirmed_at=null where id=$1', [photo])
+    await db.query('update photos set consent_confirmed_at=now() where id=$1', [photo])
+    await expect(requireFaces(executor, id, [photo])).rejects.toThrow('Verified adult')
+    await expect(db.query('update consent set revoked_at=null where id=$1', [grant])).rejects.toThrow('reactivated')
   })
 
   it('requires verified per-slot explicit consent and honors revocation before submission', async () => {
