@@ -138,6 +138,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.exec(readFileSync('supabase/migrations/0006_live_benchmark.sql', 'utf8'))
     await db.exec(readFileSync('supabase/migrations/0007_consent_lifecycle.sql', 'utf8'))
     await db.exec(readFileSync('supabase/migrations/0008_benchmark_delivery.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/0009_consent_lifecycle.sql', 'utf8'))
     executor = createPgliteExecutor(db)
   }, 30_000)
 
@@ -805,6 +806,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
   it('casts serialized JSONB string parameters through text for postgres.js compatibility', async () => {
     const bareJsonbParam = /\$\d+::jsonb\b/
     for (const relPath of [
+      'lib/server/consent-api.ts',
       'lib/server/providers/benchmark.ts',
       'lib/server/renders/calls.ts',
       'lib/server/renders/orchestrator.ts',
