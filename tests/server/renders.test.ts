@@ -811,6 +811,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       'lib/server/renders/calls.ts',
       'lib/server/renders/orchestrator.ts',
       'lib/server/renders/quality.ts',
+      'lib/server/renders/review.ts',
     ]) {
       const source = readFileSync(relPath, 'utf8')
       expect(source, `${relPath} must use ($N::text)::jsonb so postgres.js does not double-encode JSON strings`)

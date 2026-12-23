@@ -112,4 +112,36 @@ describe('Phase 5 seed-parity: lib/data.ts vs lib/db/seed.ts & Postgres SQL rows
       }
     }
   })
+
+  it('idempotently re-arms an ended or inactive Launch flash bonus campaign for 30 days', async () => {
+    await db.query(
+      `update public.flash_campaigns
+       set ends_at = now() - interval '1 day', active = false
+       where name = 'Launch flash bonus'`,
+    )
+    await db.exec(buildCatalogSeedSql())
+
+    const { rows } = await db.query<{
+      name: string
+      amount: number
+      active: boolean
+      expires_in_days: number
+      per_user_limit: number
+      is_live: boolean
+    }>(
+      `select name, amount, active, expires_in_days, per_user_limit,
+              (starts_at <= now() and ends_at > now() + interval '29 days') as is_live
+       from public.flash_campaigns
+       where name = 'Launch flash bonus'`,
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toEqual({
+      name: 'Launch flash bonus',
+      amount: 100,
+      active: true,
+      expires_in_days: 7,
+      per_user_limit: 1,
+      is_live: true,
+    })
+  })
 })
