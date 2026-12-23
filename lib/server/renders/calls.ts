@@ -12,7 +12,7 @@ export async function reserveCall(db: SqlQueryClient, key: string, call: Call) {
   const result = await db.query(
     `insert into public.provider_calls
       (idempotency_key, render_id, shot, take, provider, endpoint, content_label, seconds, loras, request_hash)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,($9::text)::jsonb,$10)
      on conflict do nothing returning idempotency_key`,
     [key, call.renderId, call.shot, call.take, call.provider, call.model, call.label,
       call.seconds, JSON.stringify(call.loras), hash],

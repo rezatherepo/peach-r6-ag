@@ -801,4 +801,18 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('casts serialized JSONB string parameters through text for postgres.js compatibility', async () => {
+    const bareJsonbParam = /\$\d+::jsonb\b/
+    for (const relPath of [
+      'lib/server/providers/benchmark.ts',
+      'lib/server/renders/calls.ts',
+      'lib/server/renders/orchestrator.ts',
+      'lib/server/renders/quality.ts',
+    ]) {
+      const source = readFileSync(relPath, 'utf8')
+      expect(source, `${relPath} must use ($N::text)::jsonb so postgres.js does not double-encode JSON strings`)
+        .not.toMatch(bareJsonbParam)
+    }
+  })
 })

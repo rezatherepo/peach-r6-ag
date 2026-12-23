@@ -52,7 +52,7 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
   }
   async function approval(reason: string, assetKey: string) {
     const created = await db.query<{ id: string }>(
-      'insert into public.moderation_reviews(render_id,reason,scores) values ($1,$2,$3::jsonb) returning id',
+      'insert into public.moderation_reviews(render_id,reason,scores) values ($1,$2,($3::text)::jsonb) returning id',
       [renderId, reason, JSON.stringify({ assetKey })])
     for (let count = 0; count < 60; count++) {
       const result = await db.query<{ decision: string }>(

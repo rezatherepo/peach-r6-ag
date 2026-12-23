@@ -69,7 +69,7 @@ export function configuredReview(db: SqlQueryClient, renderId: string, calibrati
       let review = (await read()).rows[0]
       if (waitMs && !review) {
         await db.query(`insert into public.moderation_reviews (render_id, reason, scores)
-          values ($1,'Hybrid quality review',$2::jsonb)`, [renderId, JSON.stringify({ assetKey: key, jobId })])
+          values ($1,'Hybrid quality review',($2::text)::jsonb)`, [renderId, JSON.stringify({ assetKey: key, jobId })])
       }
       while ((!review || review.decision === 'pending') && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 2000))

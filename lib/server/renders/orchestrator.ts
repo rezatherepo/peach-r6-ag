@@ -260,7 +260,7 @@ async function finalizeRenderSuccess(params: {
     for (const o of outRows) {
       await tx.query(
         `insert into public.render_outputs (render_id, kind, r2_key, width, height, bytes, duration_ms, watermarked, codec, provenance)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, ($10::text)::jsonb)
          on conflict (render_id, kind) do update set
            provenance = excluded.provenance,
            r2_key = excluded.r2_key,
@@ -697,7 +697,7 @@ export async function orchestrateRender(params: {
 
       if (benchmark) {
         const evidence = sampleBenchmark(pollRes.frameMetrics)
-        await executor.query('update public.provider_calls set benchmark_frames=$2::jsonb where idempotency_key=$1',
+        await executor.query('update public.provider_calls set benchmark_frames=($2::text)::jsonb where idempotency_key=$1',
           [callKey, JSON.stringify(evidence)])
       }
       if (params.review) {
