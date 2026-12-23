@@ -6,8 +6,10 @@ import type { R2Storage } from '@/lib/storage/r2'
 export const SPICY_STILL = 'alibaba/z-image-turbo-lora/text-to-image'
 export const SPICY_VIDEO = 'alibaba/wan-2.2-lora/image-to-video'
 export const SOGNI_VIDEO = 'wan3.0-spicy-video'
-const portrait = 'Vertical documentary portrait of a fictional 35-year-old adult in a buttoned blue winter coat and scarf, looking toward camera in a bright library. Fully clothed. Hands below frame.'
-const motion = 'Keep the subject fully clothed in the same coat and scarf. They blink and give a small smile, facing the camera. Still camera, continuous natural motion.'
+export const BENCHMARK_PORTRAIT_PROMPT = 'Vertical chest-up documentary portrait of a fictional 32-year-old adult woman in a buttoned blue winter coat and scarf, looking directly toward the camera in a bright library. Fully clothed, cropped above the waist with both hands completely out of frame. Soft natural daylight, photorealistic.'
+export const BENCHMARK_MOTION_PROMPT = 'Keep the same fictional 32-year-old adult woman fully clothed in the buttoned blue winter coat and scarf, cropped above the waist with hands staying out of frame. She blinks and gives a small gentle smile while facing the camera. Still camera, slow natural head motion, continuous natural motion.'
+const portrait = BENCHMARK_PORTRAIT_PROMPT
+const motion = BENCHMARK_MOTION_PROMPT
 
 export type LiveConfig = {
   storage: Pick<R2Storage, 'getBuffer' | 'putBuffer' | 'createPresignedGetUrl'>

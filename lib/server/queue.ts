@@ -67,17 +67,33 @@ export async function getBoss(options?: { connectionString?: string }): Promise<
     }
   }
   startingBoss = (async () => {
-    const boss = new PgBoss({
-      connectionString: sanitizedUrl,
-      max: 5,
-      ssl: isLocal ? false : { rejectUnauthorized: false },
-    })
-    boss.on('error', err => {
-      console.error('[pg-boss] error:', err)
-    })
-    await boss.start()
-    cachedBoss = boss
-    return boss
+    const maxAttempts = 3
+    let lastError: unknown
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const boss = new PgBoss({
+        connectionString: sanitizedUrl,
+        max: 3,
+        connectionTimeoutMillis: 30_000,
+        notifyHeartbeatIntervalMs: 15_000,
+        notifyHeartbeatTimeoutMs: 10_000,
+        ssl: isLocal ? false : { rejectUnauthorized: false },
+      })
+      boss.on('error', err => {
+        console.error('[pg-boss] error:', err)
+      })
+      try {
+        await boss.start()
+        cachedBoss = boss
+        return boss
+      } catch (err) {
+        lastError = err
+        await boss.stop({ graceful: false }).catch(() => undefined)
+        if (attempt < maxAttempts) {
+          await new Promise(resolve => setTimeout(resolve, attempt * 2_000))
+        }
+      }
+    }
+    throw lastError
   })()
 
   try {

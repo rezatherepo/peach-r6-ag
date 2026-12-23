@@ -16,6 +16,12 @@ const settings = z.object({
   PEACH_BENCHMARK_PRIOR_USD: z.coerce.number().min(0).max(4).default(0),
 })
 
+export const BENCHMARK_APPROVAL_TIMEOUT_MS = {
+  firstFrame: 180_000,
+  preparedTemplate: 600_000,
+  qualityReview: 300_000,
+} as const
+
 export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.ProcessEnv): HostedGeneration {
   const parsed = settings.safeParse(env)
   if (!parsed.success) throw Error('Missing benchmark settings: ' + parsed.error.issues.map(i => i.path[0]).join(', '))
@@ -50,19 +56,20 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
       if (!saved.rows.length) throw Error('Unrecorded provider submission')
     },
   }
-  async function approval(reason: string, assetKey: string) {
+  async function approval(reason: string, assetKey: string, waitMs: number) {
     const created = await db.query<{ id: string }>(
       'insert into public.moderation_reviews(render_id,reason,scores) values ($1,$2,($3::text)::jsonb) returning id',
       [renderId, reason, JSON.stringify({ assetKey })])
-    for (let count = 0; count < 60; count++) {
+    const deadline = Date.now() + waitMs
+    while (true) {
       const result = await db.query<{ decision: string }>(
         "select decision from public.moderation_reviews where id=$1 and scores->>'assetKey'=$2",
         [created.rows[0].id, assetKey])
       const decision = result.rows[0]?.decision
       if (decision !== 'pending') return decision === 'approved'
-      await new Promise(resolve => setTimeout(resolve, 2000))
+      if (Date.now() >= deadline) return false
+      await new Promise(resolve => setTimeout(resolve, Math.min(2000, Math.max(0, deadline - Date.now()))))
     }
-    return false
   }
   return {
     benchmark: { renderId, accepted: config.accepted }, loras: [],
@@ -71,10 +78,10 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
       { provider: 'spicyapi', model: SPICY_VIDEO, task: 'video', tier: 'value', content_label: 'uncensored', verified: true },
     ],
     adapters: { spicyapi: spicy(config, cfg.SPICYAPI_KEY) },
-    approve: key => approval('Approve benchmark first frame', key),
+    approve: key => approval('Approve benchmark first frame', key, BENCHMARK_APPROVAL_TIMEOUT_MS.firstFrame),
     async prepare(clips, take) {
       const root = 'renders/' + renderId + '/prepared/' + take + '/'
-      if (clips.length !== 1 || !await approval('Approve normalized video and authored masks', clips[0])) {
+      if (clips.length !== 1 || !await approval('Approve normalized video and authored masks', clips[0], BENCHMARK_APPROVAL_TIMEOUT_MS.preparedTemplate)) {
         throw Error('Benchmark preparation not approved')
       }
       const metadataKey = root + 'metadata.json'

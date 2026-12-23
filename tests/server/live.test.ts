@@ -1,7 +1,7 @@
 import { fallback, fallbackModel } from '@/lib/server/providers/fallback'
 import type { R2Storage } from '@/lib/storage/r2'
 import { expect, it, vi } from 'vitest'
-import { sogni, spicy, SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO, type LiveConfig } from '@/lib/server/providers/live'
+import { BENCHMARK_MOTION_PROMPT, BENCHMARK_PORTRAIT_PROMPT, sogni, spicy, SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO, type LiveConfig } from '@/lib/server/providers/live'
 import { routeHosted, type Endpoint } from '@/lib/providers/hybrid'
 
 const endpoint: Endpoint = { provider: 'spicyapi', task: 'video', tier: 'value', model: SPICY_VIDEO, verified: true, content_label: 'uncensored' }
@@ -98,4 +98,13 @@ it('distinguishes charged refusals from free rejections', async () => {
       : { status: 'failed', chargedRefusal: true, costUsd: 0.05 })
     expect(c.storage.putBuffer).not.toHaveBeenCalled()
   }
+})
+
+it('requests an adult woman portrait with hands out of frame for benchmark still and motion', () => {
+  expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/32-year-old adult woman/i)
+  expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/fully clothed/i)
+  expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/hands.*out of frame/i)
+  expect(BENCHMARK_MOTION_PROMPT).toMatch(/woman/i)
+  expect(BENCHMARK_MOTION_PROMPT).toMatch(/hands.*out of frame/i)
+  expect(BENCHMARK_MOTION_PROMPT).toMatch(/slow natural head motion/i)
 })

@@ -1,4 +1,4 @@
-import { liveBenchmark } from '@/lib/server/providers/benchmark'
+import { BENCHMARK_APPROVAL_TIMEOUT_MS, liveBenchmark } from '@/lib/server/providers/benchmark'
 import { SPICY_VIDEO, SPICY_STILL, SOGNI_VIDEO } from '@/lib/server/providers/live'
 import { configuredReview } from '@/lib/server/renders/quality'
 import type { R2Storage } from '@/lib/storage/r2'
@@ -814,5 +814,8 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       expect(source, `${relPath} must use ($N::text)::jsonb so postgres.js does not double-encode JSON strings`)
         .not.toMatch(bareJsonbParam)
     }
+    expect(BENCHMARK_APPROVAL_TIMEOUT_MS.firstFrame).toBe(180_000)
+    expect(BENCHMARK_APPROVAL_TIMEOUT_MS.preparedTemplate).toBe(600_000)
+    expect(BENCHMARK_APPROVAL_TIMEOUT_MS.qualityReview).toBe(300_000)
   })
 })

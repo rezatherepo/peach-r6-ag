@@ -2,7 +2,7 @@ import 'dotenv/config'
 import dotenv from 'dotenv'
 dotenv.config({ path: '.env.local', override: false })
 
-import { liveBenchmark } from '@/lib/server/providers/benchmark'
+import { BENCHMARK_APPROVAL_TIMEOUT_MS, liveBenchmark } from '@/lib/server/providers/benchmark'
 import { getR2Storage } from '@/lib/storage/r2'
 import { createPostgresExecutor } from '@/lib/server/ledger'
 import { createDefaultSwapProvider } from '@/lib/server/providers/swap'
@@ -40,7 +40,9 @@ async function main() {
           renderId,
           provider,
           hosted: benchmarkId === renderId ? benchmark : undefined,
-          review: provider.name !== 'mock' && calibration ? configuredReview(executor, renderId, calibration, 120_000) : undefined,
+          review: provider.name !== 'mock' && calibration
+            ? configuredReview(executor, renderId, calibration, BENCHMARK_APPROVAL_TIMEOUT_MS.qualityReview)
+            : undefined,
           pollIntervalMs: Math.max(100, Number(process.env.PIPELINE_MOCK_MS ?? 10000) / 8),
         })
         console.log(`[worker] render=${renderId} -> ${res.status}`)
