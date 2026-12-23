@@ -230,6 +230,19 @@ export async function createRenderJob(params: {
       )
     }
   } else {
+    // Freeform live mode is not yet enabled when targeting RunPod (avoids 403 CONSENT_REQUIRED or silent template fallback).
+    if (
+      input.source !== 'photo' &&
+      process.env.PIPELINE_MOCK !== 'true' &&
+      Boolean(process.env.RUNPOD_ENDPOINT_ID?.trim())
+    ) {
+      throw new RenderApiError(
+        409,
+        'FREEFORM_LIVE_UNAVAILABLE',
+        'Freeform live generation is coming soon',
+      )
+    }
+
     // Freeform or Photo mode
     if (!input.prompt || input.prompt.trim().length < 1 || input.prompt.length > 500) {
       throw new RenderApiError(400, 'INVALID_PROMPT', 'Prompt must be between 1 and 500 characters.')

@@ -620,6 +620,9 @@ export async function orchestrateRender(params: {
       })
 
       if (benchmark) await benchmark.accepted(callKey, submitted.jobId)
+      else if (submitted.jobId) {
+        await executor.query('update public.provider_calls set external_id=$2 where idempotency_key=$1', [callKey, submitted.jobId])
+      }
 
       // Stage 2: rendering (15 -> 80)
       await executor.transaction(tx =>
