@@ -1,8 +1,8 @@
 # Database Schema — Peach Studio
 
-Apply the SQL migrations in `supabase/migrations/` in order, through `0010_security_hardening.sql`.
+Apply the SQL migrations in `supabase/migrations/` in order, through `0011_render_crash_recovery.sql`.
 Typed mirror: `lib/db/schema.ts` (Drizzle). Seed: `lib/db/seed.ts` + `scripts/seed.ts`.
-PGLite coverage lives in `tests/db/migrations.test.ts`, `tests/server/renders.test.ts`, `tests/server/consent-lifecycle.test.ts`, and `tests/server/security-hardening.test.ts`.
+PGLite coverage lives in `tests/db/migrations.test.ts`, `tests/server/renders.test.ts`, `tests/server/consent-lifecycle.test.ts`, `tests/server/security-hardening.test.ts`, and `tests/server/crash-recovery.test.ts`.
 
 ## Apply
 
@@ -23,8 +23,8 @@ npm run db:seed            # idempotent catalog seed (categories, 48 scenes, fla
 | Peaches | `peach_ledger`, `peach_balances`, `peach_lots`, `peach_holds`, `flash_campaigns`, `flash_claims` | Ledger is append-only; `idempotency_key` unique; `balance_after >= 0`; lots spend FIFO by soonest expiry; one hold per render |
 | Catalog | `categories`, `scenes`, `scene_categories`, `scene_assets`, `scene_versions`, `scene_prices` | Exactly one `is_try_free` scene (partial unique index); exactly one `active` version per scene (partial unique index) |
 | Uploads | `photos`, `upload_sessions` | Photo lifecycle `uploading → processing → ready | rejected → deleted`; face results stored on the row |
-| Renders | `renders`, `render_inputs`, `render_events`, `render_outputs`, `moderation_reviews`, `render_shares` | `short_id` defaults to `render-<seq>` starting at `render-4822`; status is the state machine in Appendix D of the checklist; events are append-only |
-| Hybrid | `provider_calls`, `consent`, `consent_events`, `faces` | Server-only call reservations, verifier evidence, append-only consent audit trail and render slot bindings. Output provenance lives on `render_outputs`. Migration 0006 adds provider settlement identifiers and sampled QA evidence. Migration 0007 adds expiry, retention deadlines and withdrawal triggers. Migration 0009 adds `verification_method`, `revoked_reason`, `purged_at`, structured `purge_evidence`, unpurge protection, and the append-only `consent_events` audit log (see [docs/setup/consent-lifecycle.md](setup/consent-lifecycle.md)). |
+| Renders | `renders`, `render_inputs`, `render_events`, `render_outputs`, `render_outbox`, `moderation_reviews`, `render_shares` | `short_id` defaults to `render-<seq>` starting at `render-4822`; status is the state machine in Appendix D of the checklist; events are append-only; `render_outbox` uses timed leases (`lease_owner`, `lease_until`, `attempts`, `last_error`, `render_outbox_due_idx` from `0011_render_crash_recovery.sql` — see [docs/setup/crash-recovery.md](setup/crash-recovery.md)) |
+| Hybrid | `provider_calls`, `consent`, `consent_events`, `faces` | Server-only call reservations, verifier evidence, append-only consent audit trail and render slot bindings. Output provenance lives on `render_outputs`. Migration 0006 adds provider settlement identifiers and sampled QA evidence. Migration 0007 adds expiry, retention deadlines and withdrawal triggers. Migration 0009 adds `verification_method`, `revoked_reason`, `purged_at`, structured `purge_evidence`, unpurge protection, and the append-only `consent_events` audit log (see [docs/setup/consent-lifecycle.md](setup/consent-lifecycle.md)). Migration 0011 relaxes `provider_calls` so crash-reconciled `success` settlements can record cost without verified R2 ingestion. |
 | Engagement | `notifications`, `referrals`, `support_tickets`, `reports`, `analytics_events`, `feature_flags`, `admin_audit_log` | Ticket/report references default to `PS-#####`; one referral row per invitee |
 
 ## Key invariants (enforced by the DB)
