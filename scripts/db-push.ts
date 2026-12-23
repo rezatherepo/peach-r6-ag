@@ -17,6 +17,8 @@ async function main() {
         filename text primary key,
         applied_at timestamptz not null default now()
       );
+      alter table public._peach_migrations enable row level security;
+      revoke all on public._peach_migrations from anon, authenticated;
     `)
 
     const appliedRows = await sql<{ filename: string }[]>`select filename from public._peach_migrations`
