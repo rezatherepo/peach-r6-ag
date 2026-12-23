@@ -78,6 +78,8 @@ const serverSchema = z.object({
   WORKER_HEARTBEAT_SECONDS: z.coerce.number().int().positive().default(30),
   RENDER_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(1320),
   PIPELINE_MOCK: z.enum(['true', 'false']).default('false'),
+  PEACH_BENCHMARK_PRIOR_CALLS: z.coerce.number().int().min(0).max(10).default(0),
+  PEACH_BENCHMARK_PRIOR_USD: z.coerce.number().min(0).max(4).default(0),
   PIPELINE_MOCK_MS: z.coerce.number().int().nonnegative().default(10000),
   PIPELINE_POLL_MS: z.coerce.number().int().positive().default(3000),
   PIPELINE_MAX_POLLS: z.coerce.number().int().positive().default(360),

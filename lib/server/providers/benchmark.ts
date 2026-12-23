@@ -12,6 +12,8 @@ const settings = z.object({
   PEACH_BENCHMARK_RENDER_ID: z.string().uuid(),
   PEACH_BENCHMARK_ROUTE: z.literal('value').default('value'),
   PEACH_REVIEWED_MODELS: z.string().min(1),
+  PEACH_BENCHMARK_PRIOR_CALLS: z.coerce.number().int().min(0).max(10).default(0),
+  PEACH_BENCHMARK_PRIOR_USD: z.coerce.number().min(0).max(4).default(0),
 })
 
 export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.ProcessEnv): HostedGeneration {
@@ -24,6 +26,7 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
   const config: LiveConfig = {
     storage, hosts: cfg.PEACH_RESULT_HOSTS.split(','),
     async authorize(key, usd) {
+      if (usd > 0.50) throw Error('Benchmark budget rejects calls above $0.50')
       await db.transaction(async tx => {
         await tx.query('select id from public.renders where id=$1 for update', [renderId])
         // Serialize authorizations per trial, including calls still awaiting settlement.
@@ -32,11 +35,12 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
            where render_id=$1 and idempotency_key=$2 and status='pending' and authorized_usd is null
            and provider='spicyapi' and $3::numeric >= 0
            and (select count(*) from public.provider_calls where render_id=$1
-             and provider='spicyapi' and authorized_usd is not null) < 10
+             and provider='spicyapi' and authorized_usd is not null) + $6::int < 10
            and (select coalesce(sum(coalesce(cost_usd,authorized_usd)),0) from public.provider_calls
              where render_id=$1 and provider='spicyapi') + $3::numeric
-             <= least(4::numeric, $5::numeric - $4::numeric - 0.50) returning idempotency_key`,
-          [renderId, key, usd, cfg.PEACH_SWAP_RESERVE_USD, cfg.PEACH_BENCHMARK_USD])
+             + $7::numeric <= least(4::numeric, $5::numeric - $4::numeric - 0.50) returning idempotency_key`,
+          [renderId, key, usd, cfg.PEACH_SWAP_RESERVE_USD, cfg.PEACH_BENCHMARK_USD,
+            cfg.PEACH_BENCHMARK_PRIOR_CALLS, cfg.PEACH_BENCHMARK_PRIOR_USD])
         if (!held.rows.length) throw Error('Benchmark budget or reservation rejected')
       })
     },

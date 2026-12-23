@@ -698,8 +698,9 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect(verifyWebhookSignature(body, 'sha256=deadbeef', secret)).toBe(false)
   })
 
-  it.each([[9, 3.99, 0.02], [10, 0, 0.01]])('blocks a quote beyond generation limits after %i calls',
-    async (count, spend, next) => {
+  it.each([[9, 3.99, 0.02, 0, 0], [10, 0, 0.01, 0, 0],
+    [9, 0, 0.01, 1, 0.012], [1, 3.98, 0.01, 1, 0.012], [0, 0, 0.51, 0, 0]])('blocks a quote beyond generation limits after %i calls',
+    async (count, spend, next, priorCalls, priorUsd) => {
       const userId = await makeUser(db)
       const photoId = await makeReadyPhoto(db, userId)
       const { renderId } = await createRenderJob({ executor, userId, input: { source: 'scene',
@@ -713,7 +714,8 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
         from generate_series(0,$3::int) as i`, [key, renderId, count, spend])
       const hosted = liveBenchmark(executor, {} as R2Storage, { ...process.env, SPICYAPI_KEY: 'fixture',
         PEACH_BENCHMARK_RENDER_ID: renderId, PEACH_RESULT_HOSTS: 'assets.example', PEACH_BENCHMARK_USD: '5',
-        PEACH_SWAP_RESERVE_USD: '0.50', PEACH_REVIEWED_MODELS: [SPICY_STILL, SPICY_VIDEO].join(',') })
+        PEACH_SWAP_RESERVE_USD: '0.50', PEACH_REVIEWED_MODELS: [SPICY_STILL, SPICY_VIDEO].join(','),
+        PEACH_BENCHMARK_PRIOR_CALLS: String(priorCalls), PEACH_BENCHMARK_PRIOR_USD: String(priorUsd) })
       const fake = vi.fn().mockResolvedValue(Response.json({ code: 200, data: {
         quoteId: 'q', estimatedCost: String(next), maxCharge: String(next),
       } }))
