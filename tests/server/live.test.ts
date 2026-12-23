@@ -1,3 +1,5 @@
+import { fallback, fallbackModel } from '@/lib/server/providers/fallback'
+import type { R2Storage } from '@/lib/storage/r2'
 import { expect, it, vi } from 'vitest'
 import { sogni, spicy, SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO, type LiveConfig } from '@/lib/server/providers/live'
 import { routeHosted, type Endpoint } from '@/lib/providers/hybrid'
@@ -57,4 +59,28 @@ it('uses Sogni project actual cost and disposes the socket', async () => {
   expect(await send({ ...endpoint, model: SOGNI_VIDEO, provider: 'sogni' }, request, 'key')).toMatchObject({ costUsd: 1.2 })
   expect(client.projects.create).toHaveBeenCalledWith(expect.objectContaining({ numberOfMedia: 1, duration: 8, modelId: SOGNI_VIDEO }))
   expect(client.dispose).toHaveBeenCalledOnce()
+})
+
+it('uses the isolated generation endpoint last and leaves its invoice unknown', async () => {
+  const c = config()
+  let target = ''
+  const storage = { ...c.storage,
+    createPresignedPutUrl: async ({ key }: { key: string }) => { target = key; return { url: 'https://private.example/put' } },
+    head: vi.fn().mockResolvedValue({ exists: true, contentLength: 1000 }),
+  }
+  c.fetch.mockReset().mockResolvedValueOnce(Response.json({ id: 'g' })).mockImplementationOnce(async () =>
+    Response.json({ id: 'g', status: 'COMPLETED', output: { ok: true, outputKey: target } }))
+  const runpod = fallback(c, storage as unknown as R2Storage, 'key', 'generation', 0.2)
+  const routes: Endpoint[] = [{ ...endpoint, provider: 'runpod', tier: 'premium', model: fallbackModel },
+    { ...endpoint, provider: 'sogni', tier: 'quality', model: SOGNI_VIDEO }, endpoint]
+  const attempts: string[] = []
+  const response = await routeHosted(request, routes, { runpod,
+    sogni: async () => { attempts.push('quality'); return { status: 'failed', costUsd: 0 } },
+    spicyapi: async () => { attempts.push('value'); return { status: 'refused', costUsd: 0 } },
+  }, true)
+  expect(attempts).toEqual(['value', 'quality'])
+  expect(response.result.costUsd).toBeUndefined()
+  expect(response.result.rawAsset).toBe(target)
+  expect(c.fetch.mock.calls[0][0]).toBe('https://api.runpod.ai/v2/generation/run')
+  expect(c.accepted).toHaveBeenCalledWith(expect.any(String), 'g')
 })

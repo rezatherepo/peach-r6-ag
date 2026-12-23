@@ -1,3 +1,4 @@
+import { fallback, fallbackModel } from './fallback'
 import { z } from 'zod'
 import type { SqlExecutor } from '@/lib/server/ledger'
 import type { R2Storage } from '@/lib/storage/r2'
@@ -55,14 +56,18 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
     }
     return false
   }
+  const backup = env.RUNPOD_ENDPOINT_SCENE && env.RUNPOD_API_KEY && approved.includes(fallbackModel)
+    && env.RUNPOD_ENDPOINT_SCENE !== env.RUNPOD_ENDPOINT_ID && Number(env.PEACH_FALLBACK_RESERVE_USD) > 0
+    ? fallback(config, storage, env.RUNPOD_API_KEY, env.RUNPOD_ENDPOINT_SCENE, Number(env.PEACH_FALLBACK_RESERVE_USD)) : undefined
   return {
     benchmark: { renderId, accepted: config.accepted }, loras: [],
     endpoints: [
       { provider: 'spicyapi', model: SPICY_STILL, task: 'still', tier: 'value', content_label: 'uncensored', verified: true },
       { provider: 'spicyapi', model: SPICY_VIDEO, task: 'video', tier: 'value', content_label: 'uncensored', verified: true },
       { provider: 'sogni', model: SOGNI_VIDEO, task: 'video', tier: 'quality', content_label: 'uncensored', verified: true },
+      ...(backup ? [{ provider: 'runpod', model: fallbackModel, task: 'video', tier: 'premium', content_label: 'uncensored', verified: true } as const] : []),
     ],
-    adapters: { spicyapi: spicy(config, cfg.SPICYAPI_KEY), sogni: sogni(config, cfg.SOGNI_API_KEY) },
+    adapters: { runpod: backup, spicyapi: spicy(config, cfg.SPICYAPI_KEY), sogni: sogni(config, cfg.SOGNI_API_KEY) },
     approve: key => approval('Approve benchmark first frame', key),
     async prepare(clips, take) {
       const root = 'renders/' + renderId + '/prepared/' + take + '/'

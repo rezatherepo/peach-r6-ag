@@ -124,9 +124,16 @@ export function sogni(config: LiveConfig, apiKey: string, client = connect): Tra
       await config.accepted(key, project.id)
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
-        const urls = await Promise.race([project.waitForCompletion(), new Promise<never>((_, reject) => {
+        const urls = await Promise.race([project.waitForCompletion().catch(() => null), new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(Error('Reconcile Sogni project')), 1200_000)
         })])
+        if (!urls) {
+          const failed = await sdk.projects.get(project.id)
+          if (failed.id !== project.id || !['errored', 'cancelled'].includes(failed.status)) {
+            throw Error('Unresolved Sogni submission')
+          }
+          return { status: 'failed', costUsd: decimal.parse(failed.costActual.costInUSD) }
+        }
         const rawAsset = await keep(config, urls[0], request.renderId, key, true)
         const detail = await sdk.projects.get(project.id)
         if (detail.id !== project.id || detail.reason !== 'allJobsCompleted') throw Error('Unsettled Sogni project')

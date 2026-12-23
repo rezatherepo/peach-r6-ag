@@ -181,6 +181,6 @@ export type HostedRequest = {
   assetKey: string
 }
 export type HostedResult =
-  | { status: 'success'; rawAsset: string; costUsd: number }
+  | { status: 'success'; rawAsset: string; costUsd: number | undefined }
   | { status: 'refused'; costUsd: 0 }
   | { status: 'failed'; costUsd: number }
