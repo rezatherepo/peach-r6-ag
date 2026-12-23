@@ -1073,5 +1073,11 @@
       ]
     }
   ],
+  "shot_rules": {
+    "maxYawDegrees": 35,
+    "slowHeadMotion": true,
+    "facesVisible": true,
+    "handsClear": true
+  },
   "acceptance": { "status": "pass" }
 }
