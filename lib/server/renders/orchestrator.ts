@@ -422,7 +422,13 @@ export async function orchestrateRender(params: {
     }
 
     // Resolve template contract (fallback to beta-explicit-solo/5s for freeform mock)
-    const base =
+    const benchmark = params.hosted?.benchmark
+    if (benchmark && (benchmark.renderId !== renderId || render.duration_seconds !== 8 ||
+      render.source !== 'scene' || provider.name !== 'runpod')) throw Error('Invalid staged benchmark')
+    const base = benchmark ? {
+      metadata: { actor_count: 1 }, templateSlug: 'benchmark-solo', duration: '8s' as const,
+      videoKey: 'benchmark-portrait-v1', metadataKey: '', maskKeys: [] as string[], audioKey: null,
+    } :
       render.source === 'scene' && render.scene_slug
         ? await resolveTemplateForScene({
             sceneSlug: render.scene_slug,
@@ -603,6 +609,8 @@ export async function orchestrateRender(params: {
         },
       })
 
+      if (benchmark) await benchmark.accepted(callKey, submitted.jobId)
+
       // Stage 2: rendering (15 -> 80)
       await executor.transaction(tx =>
         transitionRenderInTx(tx, {
@@ -675,14 +683,14 @@ export async function orchestrateRender(params: {
         }
       }
 
-      await settleCall(executor, callKey, 'success', pollRes.costUsd, pollRes.outputs.clean1080Key)
+      await settleCall(executor, callKey, 'success', benchmark ? undefined : pollRes.costUsd, pollRes.outputs.clean1080Key)
 
       if (params.review) {
         const report = await params.review.inspect(pollRes.outputs.clean1080Key, [...references], pollRes.frameMetrics, submitted.jobId)
         const frames = 'frame_count' in templateInfo.metadata ? templateInfo.metadata.frame_count : 0
         const reason = rejectReason(report, params.review.limits, references, frames)
         if (reason) {
-          if (take === 2 || reason === 'coverage') throw Error('QA rejection: ' + reason)
+          if (benchmark || take === 2 || reason === 'coverage') throw Error('QA rejection: ' + reason)
           continue
         }
       }
@@ -718,7 +726,7 @@ export async function orchestrateRender(params: {
         provider: provider.name,
         callKey,
         outputs: pollRes.outputs,
-        costUsd: pollRes.costUsd,
+        costUsd: benchmark ? undefined : pollRes.costUsd,
       })
       return { status: 'ready' }
     }

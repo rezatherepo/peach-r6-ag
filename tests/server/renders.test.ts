@@ -128,6 +128,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     await db.exec(readFileSync('supabase/migrations/0004_provider_calls.sql', 'utf8'))
     await db.exec(buildCatalogSeedSql())
     await db.exec(readFileSync('supabase/migrations/0005_face_consent.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/0006_live_benchmark.sql', 'utf8'))
     executor = createPgliteExecutor(db)
   }, 30_000)
 

@@ -609,6 +609,9 @@ export type OrderRow = typeof orders.$inferSelect
 export type PeachLedgerRow = typeof peachLedger.$inferSelect
 export type NotificationRow = typeof notifications.$inferSelect
 export const providerCalls = pgTable('provider_calls', {
+  externalId: text('external_id'),
+  authorizedUsd: numeric('authorized_usd', { precision: 14, scale: 6 }),
+  benchmarkFrames: jsonb('benchmark_frames'),
   idempotencyKey: text('idempotency_key').primaryKey(),
   renderId: uuid('render_id').notNull().references(() => renders.id, { onDelete: 'cascade' }),
   shot: integer('shot').notNull(),
@@ -624,7 +627,8 @@ export const providerCalls = pgTable('provider_calls', {
   rawAsset: text('raw_asset'),
   latencyMs: bigint('latency_ms', { mode: 'number' }),
   costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
-}, t => [index('provider_calls_render_idx').on(t.renderId)])
+}, t => [index('provider_calls_render_idx').on(t.renderId),
+  uniqueIndex('provider_external_call').on(t.provider, t.externalId).where(sql`${t.externalId} is not null`)])
 
 export const consent = pgTable('consent', {
   id: uuid('id').primaryKey().defaultRandom(),

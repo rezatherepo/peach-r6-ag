@@ -1,0 +1,60 @@
+import { expect, it, vi } from 'vitest'
+import { sogni, spicy, SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO, type LiveConfig } from '@/lib/server/providers/live'
+import { routeHosted, type Endpoint } from '@/lib/providers/hybrid'
+
+const endpoint: Endpoint = { provider: 'spicyapi', task: 'video', tier: 'value', model: SPICY_VIDEO, verified: true, content_label: 'uncensored' }
+const request = { renderId: 'render', task: 'video' as const, shot: 0, take: 0 as const, seconds: 8, loras: [], assetKey: 'approved' }
+const source = 'https://results.example/output'
+function config() {
+  const response = (data: unknown) => Response.json({ code: 200, data })
+  const send = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({ quoteId: 'q', estimatedCost: '0.48', maxCharge: '0.48' }))
+    .mockResolvedValueOnce(response({ taskId: 'job' }))
+    .mockResolvedValueOnce(response({ taskId: 'job', settled: true, state: 'succeeded', cost: '0.43',
+      output: { assets: [{ url: source }] } }))
+    .mockResolvedValueOnce(new Response('video', { headers: { 'Content-Type': 'video/mp4' } }))
+  return { hosts: ['results.example'], authorize: vi.fn(), accepted: vi.fn(), fetch: send,
+    storage: { createPresignedGetUrl: vi.fn().mockResolvedValue({ url: 'https://private.example/frame' }),
+      getBuffer: vi.fn().mockResolvedValue(Buffer.from('frame')), putBuffer: vi.fn().mockResolvedValue({ bytes: 5 }) },
+  } satisfies LiveConfig
+}
+it('quotes before creating a single eight-second task, journals its ID and copies only a settled result', async () => {
+  const c = config()
+  const result = await spicy(c, 'test')(endpoint, request, 'key')
+  expect(result).toMatchObject({ status: 'success', costUsd: 0.43, rawAsset: expect.stringMatching(/^renders\/render\/raw\//) })
+  expect(c.authorize).toHaveBeenCalledWith('key', 0.48)
+  expect(c.accepted).toHaveBeenCalledWith('key', 'job')
+  const payload = c.fetch.mock.calls[1][1]
+  expect(JSON.parse(String(payload?.body))).toMatchObject({ quoteId: 'q', expectedCost: '0.48',
+    input: { duration_seconds: 8, image_url: 'https://private.example/frame' } })
+  expect(payload?.headers).toHaveProperty('Idempotency-Key')
+  expect(c.fetch).toHaveBeenCalledTimes(4)
+})
+it('stops before still creation when the ceiling is exceeded', async () => {
+  const c = config()
+  c.authorize.mockRejectedValueOnce(Error('budget'))
+  await expect(spicy(c, 'test')({ ...endpoint, task: 'still', model: SPICY_STILL },
+    { ...request, task: 'still', seconds: 0 }, 'key')).rejects.toThrow('budget')
+  expect(c.fetch).toHaveBeenCalledTimes(1)
+})
+it('uses the value route first and never falls through a charged failure', async () => {
+  const quality = { ...endpoint, provider: 'sogni' as const, model: SOGNI_VIDEO, tier: 'quality' as const }
+  const fallback = vi.fn()
+  await expect(routeHosted(request, [quality, endpoint], {
+    spicyapi: async () => ({ status: 'failed', costUsd: 0.4 }), sogni: fallback,
+  }, true)).rejects.toThrow('Charged')
+  expect(fallback).not.toHaveBeenCalled()
+})
+it('uses Sogni project actual cost and disposes the socket', async () => {
+  const c = config()
+  c.fetch.mockReset().mockResolvedValueOnce(new Response('video', { headers: { 'Content-Type': 'video/mp4' } }))
+  const client = { dispose: vi.fn(), projects: {
+    estimateVideoCost: vi.fn().mockResolvedValue({ usd: '1.28' }),
+    create: vi.fn().mockResolvedValue({ id: 's', waitForCompletion: async () => [source] }),
+    get: vi.fn().mockResolvedValue({ id: 's', reason: 'allJobsCompleted', costActual: { costInUSD: '1.20' } }),
+  } }
+  const send = sogni(c, 'test', vi.fn().mockResolvedValue(client))
+  expect(await send({ ...endpoint, model: SOGNI_VIDEO, provider: 'sogni' }, request, 'key')).toMatchObject({ costUsd: 1.2 })
+  expect(client.projects.create).toHaveBeenCalledWith(expect.objectContaining({ numberOfMedia: 1, duration: 8, modelId: SOGNI_VIDEO }))
+  expect(client.dispose).toHaveBeenCalledOnce()
+})

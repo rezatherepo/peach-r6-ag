@@ -2,6 +2,8 @@ import 'dotenv/config'
 import dotenv from 'dotenv'
 dotenv.config({ path: '.env.local', override: false })
 
+import { liveBenchmark } from '@/lib/server/providers/benchmark'
+import { getR2Storage } from '@/lib/storage/r2'
 import { createPostgresExecutor } from '@/lib/server/ledger'
 import { createDefaultSwapProvider } from '@/lib/server/providers/swap'
 import { ensureQueues, getBoss, QUEUES, registerSchedules, stopBoss } from '@/lib/server/queue'
@@ -17,6 +19,9 @@ async function main() {
 
   const concurrency = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 2))
   const provider = createDefaultSwapProvider()
+  const benchmarkId = process.env.PEACH_BENCHMARK_RENDER_ID
+  if (benchmarkId && (provider.name !== 'runpod' || !process.env.RUNPOD_API_KEY)) throw Error('Benchmark needs live swap')
+  const benchmark = benchmarkId ? liveBenchmark(executor, getR2Storage(), process.env) : undefined
   const calibration = process.env.PEACH_QA_LIMITS
   if (provider.name !== 'mock' && !calibration) throw Error('Missing QA calibration')
   console.log(`[worker] started (provider=${provider.name}, concurrency=${concurrency})`)
@@ -33,6 +38,7 @@ async function main() {
           executor,
           renderId,
           provider,
+          hosted: benchmarkId === renderId ? benchmark : undefined,
           review: provider.name !== 'mock' && calibration ? configuredReview(executor, renderId, calibration, 120_000) : undefined,
           pollIntervalMs: Math.max(100, Number(process.env.PIPELINE_MOCK_MS ?? 10000) / 8),
         })

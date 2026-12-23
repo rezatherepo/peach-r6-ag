@@ -20,6 +20,7 @@
     "@aws-sdk/client-s3": "^3.1194.0",
     "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@base-ui/react": "^1.5.0",
+    "@sogni-ai/sogni-client": "5.112.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "@vercel/analytics": "1.6.1",

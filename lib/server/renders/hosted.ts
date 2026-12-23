@@ -5,6 +5,7 @@ import { metered } from './calls'
 import { requireFaces } from './consent'
 
 export type HostedGeneration = {
+  benchmark?: { renderId: string; accepted: (key: string, job: string) => Promise<void> }
   endpoints: readonly Endpoint[]
   adapters: Transports
   loras: string[]
@@ -33,12 +34,14 @@ export async function startHosted(db: SqlQueryClient, generation: HostedGenerati
   const still = await routeHosted({ task: 'still', renderId, seconds: 0, loras, shot: 0,
     take: 0, assetKey: sceneKey }, endpoints, routes)
   if (!await generation.approve(still.result.rawAsset)) throw Error('First frame rejected')
-  const plan = planShots(seconds, still.result.rawAsset)
+  const plan = generation.benchmark
+    ? [{ shot: 0, seconds, approvedFrameKey: still.result.rawAsset }]
+    : planShots(seconds, still.result.rawAsset)
   return async (take: 0 | 1 | 2) => {
     const clips: string[] = []
     for (const shot of plan) {
       const video = await routeHosted({ task: 'video', renderId, seconds: shot.seconds,
-        loras, shot: shot.shot, take, assetKey: shot.approvedFrameKey }, endpoints, routes)
+        loras, shot: shot.shot, take, assetKey: shot.approvedFrameKey }, endpoints, routes, Boolean(generation.benchmark))
       clips.push(video.result.rawAsset)
     }
     const assets = await generation.prepare(clips, take)

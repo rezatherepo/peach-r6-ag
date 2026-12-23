@@ -29,9 +29,10 @@ export const candidates = [
 
 export type Transport = (endpoint: Endpoint, request: HostedRequest, key: string) => Promise<HostedResult>
 export type Transports = Partial<Record<Endpoint['provider'], Transport>>
-export async function routeHosted(request: HostedRequest, endpoints: readonly Endpoint[], adapters: Transports) {
+export async function routeHosted(request: HostedRequest, endpoints: readonly Endpoint[], adapters: Transports, valueFirst = false) {
   const seen = new Set<string>()
-  for (const tier of ['quality', 'value', 'premium']) {
+  const tiers = valueFirst ? ['value', 'quality', 'premium'] : ['quality', 'value', 'premium']
+  for (const tier of tiers) {
     for (const endpoint of endpoints) {
       const { provider, model, task, verified, content_label } = endpoint
       const submit = adapters[provider]
@@ -42,6 +43,7 @@ export async function routeHosted(request: HostedRequest, endpoints: readonly En
       // Only a definitive terminal response permits fallback. Transport errors propagate.
       const result = await submit(endpoint, request, key)
       if (result.status === 'success') return { endpoint, result }
+      if (result.costUsd > 0) throw Error('Charged failure requires reconciliation')
       if (result.status !== 'refused' && result.status !== 'failed') throw Error('Unresolved provider submission')
     }
   }
