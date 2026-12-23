@@ -86,8 +86,17 @@ export function buildCatalogSeedSql() {
 
   statements.push(
     "insert into public.flash_campaigns (name, amount, starts_at, ends_at, expires_in_days, per_user_limit, active)\n" +
-      "select 'Launch flash bonus', 100, now(), now() + interval '48 hours', 7, 1, true\n" +
-      "where not exists (select 1 from public.flash_campaigns where name = 'Launch flash bonus');",
+      "select 'Launch flash bonus', 100, now(), now() + interval '30 days', 7, 1, true\n" +
+      "where not exists (select 1 from public.flash_campaigns where name = 'Launch flash bonus');\n" +
+      "update public.flash_campaigns\n" +
+      "set starts_at = now(),\n" +
+      "    ends_at = now() + interval '30 days',\n" +
+      "    active = true,\n" +
+      "    amount = 100,\n" +
+      "    expires_in_days = 7,\n" +
+      "    per_user_limit = 1\n" +
+      "where name = 'Launch flash bonus'\n" +
+      "  and (ends_at <= now() or active = false);",
   )
 
   return statements.join('\n\n')
