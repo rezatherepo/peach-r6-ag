@@ -100,11 +100,13 @@ it('distinguishes charged refusals from free rejections', async () => {
   }
 })
 
-it('requests an adult woman portrait with hands out of frame for benchmark still and motion', () => {
+it('requests a tight adult woman close-up without invoking hands tokens for benchmark still and motion', () => {
   expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/32-year-old adult woman/i)
   expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/fully clothed/i)
-  expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/hands.*out of frame/i)
+  expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/head-and-shoulders/i)
+  expect(BENCHMARK_PORTRAIT_PROMPT).toMatch(/collar and scarf at the bottom edge/i)
+  expect(BENCHMARK_PORTRAIT_PROMPT).not.toMatch(/\bhands?\b/i)
   expect(BENCHMARK_MOTION_PROMPT).toMatch(/woman/i)
-  expect(BENCHMARK_MOTION_PROMPT).toMatch(/hands.*out of frame/i)
   expect(BENCHMARK_MOTION_PROMPT).toMatch(/slow natural head motion/i)
+  expect(BENCHMARK_MOTION_PROMPT).not.toMatch(/\bhands?\b/i)
 })
