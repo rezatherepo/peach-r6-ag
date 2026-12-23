@@ -35,7 +35,14 @@ def _features(face, image):
     if not (0 <= x < right <= w and 0 <= y < bottom <= h):
         raise ValueError("Incomplete QA crop")
     crop = cv2.resize(image[y:bottom, x:right], (64, 64)).astype(float) / 255
-    landmarks = (face.landmark_2d_106 - [x, y]) / [right-x, bottom-y]
+    lmk = np.asarray(face.landmark_2d_106, dtype=float)
+    centered = lmk - lmk.mean(axis=0)
+    rms = float(np.sqrt(np.mean(np.sum(centered * centered, axis=1))))
+    if rms > 0.1 * min(right - x, bottom - y):
+        # Intrinsic landmark scale (~bbox side) removes SCRFD bbox quantization jitter.
+        landmarks = centered / (rms * 3.6)
+    else:
+        landmarks = (lmk - [x, y]) / [right - x, bottom - y]
     return crop, landmarks
 
 

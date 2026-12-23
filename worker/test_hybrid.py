@@ -124,3 +124,62 @@ def test_trial_only_delivers_480p(tmp_path):
     event["input"]["produce_both_masters"] = True
     with pytest.raises(ValueError, match="480p"):
         handle_job(event)
+
+
+def test_expression_retention_invariant_to_bbox_quantization_jitter():
+    from types import SimpleNamespace
+    import numpy as np
+    from frame_quality import _features, _measure
+
+    mask = np.zeros((200, 200), np.uint8)
+    mask[40:160, 40:160] = 1
+    image = np.zeros((200, 200, 3), np.uint8)
+    image[mask > 0] = 255
+    angles = np.linspace(0, 2 * np.pi, 106, endpoint=False)
+    base_lmk = np.column_stack([100.0 + 35.0 * np.cos(angles), 100.0 + 45.0 * np.sin(angles)])
+    emb = np.array([1.0, 0.0])
+    other = np.array([0.0, 1.0])
+    refs = [emb, other]
+
+    f_ref = SimpleNamespace(kps=np.full((5, 2), 100), bbox=np.array([40, 40, 160, 160]),
+                            landmark_2d_106=base_lmk, normed_embedding=emb)
+    # Source detector bbox shrinks 4 px horizontally & 3 px vertically while face landmarks do not move
+    f_jit = SimpleNamespace(kps=np.full((5, 2), 100), bbox=np.array([42, 42, 158, 159]),
+                            landmark_2d_106=base_lmk, normed_embedding=emb)
+    _, src0 = _features(f_ref, image)
+    _, src_jit = _features(f_jit, image)
+    assert np.allclose(src0, src_jit, atol=1e-9)
+
+    _, prev = _measure(image, mask, f_ref, (src0, other), refs, 0, None)
+    sample, _ = _measure(image, mask, f_ref, (src_jit, other), refs, 0, prev)
+    assert sample["expressionRetention"] == 1.0
+
+
+def test_mask_crop_covers_full_mask_motion_and_swapper_weight(tmp_path):
+    import cv2
+    import numpy as np
+    from faceswap import _FaceFusion371Adapter, _extract_mask_crop_box
+
+    masks_dir = tmp_path / "masks"
+    masks_dir.mkdir()
+    mask_mp4 = masks_dir / "actor_1.mp4"
+    writer = cv2.VideoWriter(str(mask_mp4), cv2.VideoWriter_fourcc(*"mp4v"), 24.0, (720, 1280))
+    for x1 in (210, 360):
+        frame = np.zeros((1280, 720, 3), dtype=np.uint8)
+        frame[100:600, x1:x1 + 260] = 255
+        writer.write(frame)
+    writer.release()
+
+    actor = {"bbox": [371, 243, 568, 535], "mask_video_path": "masks/actor_1.mp4"}
+    ux1, uy1, ux2, uy2 = _extract_mask_crop_box(actor, tmp_path, 720, 1280, crop_scale=2.0, feather_px=24)
+    assert ux1 <= 210 - 24
+    assert ux2 >= 360 + 260 + 24
+    assert uy1 <= 100 - 24
+    assert uy2 >= 600 + 24
+
+    cmd = _FaceFusion371Adapter().build_headless_cmd(
+        source_paths=["x.jpg"], target_path=Path("in.mp4"), output_path=Path("out.mp4"),
+        variant="hyperswap_1c_256", pixel_boost="512x512", selector_mode="one", isolated=True,
+    )
+    assert "--face-swapper-weight" in cmd
+    assert cmd[cmd.index("--face-swapper-weight") + 1] == "0.6"

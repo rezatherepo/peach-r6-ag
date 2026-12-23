@@ -45,6 +45,7 @@ SwapMode = Literal["mask_first", "mask_crop", "unmasked_one", "embedding_ref"]
 DEFAULT_FACEFUSION_DIR = Path(os.environ.get("FACEFUSION_DIR", "/opt/facefusion"))
 DEFAULT_VARIANT = "hyperswap_1c_256"
 DEFAULT_PIXEL_BOOST = "512x512"
+DEFAULT_SWAPPER_WEIGHT = 0.6
 DEFAULT_OCCLUDER = "xseg_2"
 DEFAULT_PARSER = "bisenet_resnet_34"
 DEFAULT_TRACKER_SCORE = 0.3
@@ -244,6 +245,66 @@ def _extract_crop_box(
     return cx1, cy1, cx2, cy2
 
 
+def _extract_mask_crop_box(
+    actor: dict[str, Any],
+    meta_dir: Optional[Path],
+    width: int,
+    height: int,
+    crop_scale: float = 2.0,
+    feather_px: int = 24,
+) -> tuple[int, int, int, int]:
+    """Union the reference bbox crop with full-clip mask extent + feather padding.
+
+    Prevents moving faces from clipping or entering the `_paste_cropped_swap`
+    feather border on frames distant from `ref_frame`.
+    """
+    bx1, by1, bx2, by2 = _extract_crop_box(actor["bbox"], width, height, crop_scale=crop_scale)
+    mask_rel = actor.get("mask_video_path")
+    if not mask_rel:
+        return bx1, by1, bx2, by2
+    mask_path = Path(mask_rel)
+    if not mask_path.is_absolute() and meta_dir is not None:
+        mask_path = meta_dir / mask_path
+    if not mask_path.is_file():
+        return bx1, by1, bx2, by2
+
+    import cv2  # type: ignore
+    import numpy as np  # type: ignore
+
+    cap = cv2.VideoCapture(str(mask_path))
+    if not cap.isOpened():
+        return bx1, by1, bx2, by2
+    min_x, min_y, max_x, max_y = width, height, 0, 0
+    found = False
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+            if gray.shape[:2] != (height, width):
+                gray = cv2.resize(gray, (width, height))
+            ys, xs = np.where(gray > 127)
+            if xs.size:
+                found = True
+                min_x = min(min_x, int(xs.min()))
+                max_x = max(max_x, int(xs.max()) + 1)
+                min_y = min(min_y, int(ys.min()))
+                max_y = max(max_y, int(ys.max()) + 1)
+    finally:
+        cap.release()
+    if not found:
+        return bx1, by1, bx2, by2
+
+    ux1 = max(0, min(bx1, min_x - feather_px)) & ~1
+    uy1 = max(0, min(by1, min_y - feather_px)) & ~1
+    ux2 = min(width, (max(bx2, max_x + feather_px) + 1) & ~1)
+    uy2 = min(height, (max(by2, max_y + feather_px) + 1) & ~1)
+    if ux2 - ux1 < 2 or uy2 - uy1 < 2:
+        return bx1, by1, bx2, by2
+    return ux1, uy1, ux2, uy2
+
+
 def _write_cropped_frames(
     src_frames_dir: Path, crop_box: tuple[int, int, int, int], out_frames_dir: Path
 ) -> None:
@@ -383,6 +444,8 @@ class _FaceFusion371Adapter:
             variant,
             "--face-swapper-pixel-boost",
             pixel_boost,
+            "--face-swapper-weight",
+            f"{DEFAULT_SWAPPER_WEIGHT:g}",
             "--face-mask-types",
             "box",
             "occlusion",
@@ -563,7 +626,7 @@ def swap(
             for idx, slot in ordered_pairs:
                 actor = actors[idx]
                 src_list = _normalize_photo_slot(slot)
-                crop_box = _extract_crop_box(actor["bbox"], w, h, crop_scale=2.0)
+                crop_box = _extract_mask_crop_box(actor, meta_dir, w, h, crop_scale=2.0)
                 actor_frames = work_dir / f"actor_{idx + 1}_crop"
                 actor_video_in = work_dir / f"actor_{idx + 1}_crop_in.mp4"
                 actor_video_out = work_dir / f"actor_{idx + 1}_crop_out.mp4"
