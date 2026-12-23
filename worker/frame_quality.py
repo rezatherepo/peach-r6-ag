@@ -39,6 +39,10 @@ def _features(face, image):
     return crop, landmarks
 
 
+EXPRESSION_WINDOW_FRAMES = 5
+EXPRESSION_MIN_MOTION = 0.05
+
+
 def _measure(image, mask, face, original, references, slot, previous):
     kernel = np.ones((5, 5), np.uint8)
     inner = mask & ~cv2.erode(mask, kernel)
@@ -54,23 +58,28 @@ def _measure(image, mask, face, original, references, slot, previous):
     others = [cosine(v) for i, v in enumerate(references) if i != slot]
     others.append(cosine(original[1]))
     flicker, jitter, retention = 0., 0., 1.
+    history = []
     if previous is not None:
-        last_crop, last_points, last_source = previous
+        last_crop, last_points, last_source, history = previous
         flicker = float(np.abs(crop - last_crop).mean())
         change = points - last_points
         expected = source_points - last_source
         jitter = float(np.abs(change - expected).mean())
-        # Ratio of non-rigid landmark movement after removing translation.
+        # Ratio of non-rigid landmark movement after removing translation over a short window
+        # so single-frame bbox quantization jitter on near-static frames does not dominate.
         def motion(delta):
             return np.linalg.norm(delta - delta.mean(axis=0))
-        if motion(expected) > 1e-6:
-            retention = float(min(1., motion(change) / motion(expected)))
+        base_points, base_source = history[0]
+        window_expected = source_points - base_source
+        if motion(window_expected) > EXPRESSION_MIN_MOTION:
+            retention = float(min(1., motion(points - base_points) / motion(window_expected)))
+    next_history = (history + [(points, source_points)])[-EXPRESSION_WINDOW_FRAMES:]
     return {
         "arcfaceCosine": cosine(references[slot]), "runnerUpCosine": max(others),
         "flicker": flicker, "jitter": jitter, "expressionRetention": retention,
         "seam": float(abs(a.mean() - b.mean()) / 255),
         "skinDelta": float(np.linalg.norm(a.mean(axis=0) - b.mean(axis=0)) / 255),
-    }, (crop, points, source_points)
+    }, (crop, points, source_points, next_history)
 
 
 def inspect_frames(source: Path, output: Path, photos, metadata, app=None):

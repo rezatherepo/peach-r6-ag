@@ -60,6 +60,46 @@ def test_frame_metrics():
     frozen, _ = _measure(255-image, mask, face, (change, other), refs, 0, prev)
     assert frozen["expressionRetention"] == 0 and frozen["flicker"] == 1 and frozen["jitter"] > 0
 
+
+def test_expression_retention_ignores_subpixel_noise_and_measures_real_motion():
+    from types import SimpleNamespace
+    import numpy as np
+    from frame_quality import EXPRESSION_MIN_MOTION, EXPRESSION_WINDOW_FRAMES, _measure
+
+    mask = np.zeros((20, 20), np.uint8)
+    mask[4:16, 4:16] = 1
+    image = np.zeros((20, 20, 3), np.uint8)
+    image[mask > 0] = 255
+    base_lmk = np.full((106, 2), 10.0)
+    emb = np.array([1.0, 0.0])
+    other = np.array([0.0, 1.0])
+    refs = [emb, other]
+
+    def make_face(lmk):
+        return SimpleNamespace(kps=np.full((5, 2), 10), bbox=np.array([4, 4, 16, 16]),
+                               landmark_2d_106=lmk, normed_embedding=emb)
+
+    # Frame 0 baseline
+    src0 = (base_lmk - [4, 4]) / [12, 12]
+    _, prev = _measure(image, mask, make_face(base_lmk), (src0, other), refs, 0, None)
+
+    # Tiny sub-pixel source jitter below EXPRESSION_MIN_MOTION must not penalise retention
+    tiny_src = src0.copy()
+    tiny_src[0, 0] += EXPRESSION_MIN_MOTION * 0.25
+    noisy, prev = _measure(image, mask, make_face(base_lmk), (tiny_src, other), refs, 0, prev)
+    assert noisy["expressionRetention"] == 1.0
+
+    # Real multi-frame expression onset exceeding EXPRESSION_MIN_MOTION yields true ratio
+    prev_real = None
+    for step in range(EXPRESSION_WINDOW_FRAMES + 1):
+        delta = np.zeros((106, 2))
+        delta[0, 1] = 0.04 * step  # total non-rigid delta over 5 frames = ~0.20 >> 0.05
+        src_step = src0 + delta
+        # Target retains 70% of the expression in landmark pixel coords (scale * 12)
+        dst_lmk = base_lmk + (delta * 0.7) * 12.0
+        sample, prev_real = _measure(image, mask, make_face(dst_lmk), (src_step, other), refs, 0, prev_real)
+    assert 0.68 <= sample["expressionRetention"] <= 0.72
+
 def test_trial_only_delivers_480p(tmp_path):
     import json
     import shutil
