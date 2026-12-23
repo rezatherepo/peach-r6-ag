@@ -121,3 +121,19 @@ node --env-file=.env.local --conditions=react-server --import tsx scripts/consen
 - **Revoked & purged grants**: any grant with `revoked_at is not null` or `purged_at is not null` fails closed across all of the same paths (`403 CONSENT_REQUIRED`).
 - **Row Level Security**: `public.consent`, `public.consent_events`, and `public.faces` have RLS enabled and all privileges revoked from `anon` and `authenticated`; only server-side connections (`service_role` / privileged backend pool) can read or write them.
 - **Signed-URL TTL caveat**: revoking, expiring, or purging a grant immediately prevents any **new** presigned delivery URL from being issued (`getRenderDetail`, `unlockRenderClean`, `getPhotoSignedUrl`). However, any presigned R2 URL that was already minted prior to revocation/expiry remains valid at Cloudflare R2 until its short TTL expires (`120` seconds for private render delivery in `lib/server/renders/queries.ts`). Do not attempt out-of-band URL revocation; keep render delivery TTLs short (`120 s`).
+
+## 6. Gate 3 Quality Review CLI & Staging Happy-Path Verification
+
+Live non-benchmark renders (for example, `soft-focus` 5s free trial -> `preview_720.mp4`, Real-ESRGAN x2 `clean_1080.mp4`, and `poster.jpg`) open a pending `public.moderation_reviews` row after all frames pass mandatory `PEACH_QA_LIMITS`. Approve or reject within the 300-second review window using `scripts/review.ts` after inspecting the rendered outputs:
+
+```powershell
+node --env-file=.env.local --conditions=react-server --import tsx scripts/review.ts `
+  --render-id <render-uuid> `
+  --character 94 --motion 91 --temporal 93 --scene 94 --lighting 93 `
+  --decision approved `
+  --notes "Verified 1080p clean master and poster"
+```
+
+- Refuses `--decision approved` if weighted score `(30*character + 25*motion + 20*temporal + 15*scene + 10*lighting) / 100 < 85`.
+- Normal live staging path proven on `2026-12-23` (render `74a7973f-e453-4c27-8379-3dda1849da66`, consent `f03408db-a397-49bb-913f-a3579327dbc6`, RunPod job `6e3b31cf-6469-4bbe-b704-6767ff3ebce5-e2`, weighted score `92.95/100`).
+- `npm run db:seed` idempotently re-arms the `Launch flash bonus` campaign (`+100` Peaches, 30-day window) whenever expired or inactive so real Supabase users can claim starter Peaches at `/peaches`.
