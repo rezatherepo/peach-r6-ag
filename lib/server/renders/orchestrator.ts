@@ -735,6 +735,8 @@ export async function orchestrateRender(params: {
       )
 
       const deadline = Date.now() + budget.totalTimeoutSeconds * 1000
+      const envPollErrLimit = Number(process.env.PIPELINE_POLL_ERROR_LIMIT ?? 5)
+      const pollErrorLimit = Math.max(1, Number.isFinite(envPollErrLimit) ? Math.floor(envPollErrLimit) : 5)
       const poll = async () => {
         const remaining = deadline - Date.now()
         if (remaining <= 0) throw new Error('Provider deadline exceeded')
@@ -747,7 +749,33 @@ export async function orchestrateRender(params: {
         if (Date.now() >= deadline) throw new Error('Provider deadline exceeded')
         return result
       }
-      let pollRes = await poll()
+      let consecutivePollErrors = 0
+      const safePoll = async () => {
+        while (true) {
+          try {
+            const result = await poll()
+            consecutivePollErrors = 0
+            return result
+          } catch (err) {
+            consecutivePollErrors++
+            const msg = err instanceof Error ? err.message : String(err)
+            console.warn(
+              `[worker] poll transient error (render=${renderId}, job=${submitted.jobId}, attempt=${consecutivePollErrors}/${pollErrorLimit}): ${msg}`,
+            )
+            const remaining = deadline - Date.now()
+            if (consecutivePollErrors >= pollErrorLimit || remaining <= 0) {
+              throw err
+            }
+            if (pollIntervalMs > 0) {
+              await sleep(Math.min(pollIntervalMs, remaining))
+            }
+            if (Date.now() >= deadline) {
+              throw err
+            }
+          }
+        }
+      }
+      let pollRes = await safePoll()
       let polls = 0
       while ((pollRes.status === 'queued' || pollRes.status === 'running') && polls < maxPolls) {
         polls++
@@ -763,7 +791,7 @@ export async function orchestrateRender(params: {
           }),
         )
         if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
-        pollRes = await poll()
+        pollRes = await safePoll()
       }
 
       if (pollRes.status === 'failed') await settleCall(executor, callKey, 'failed', pollRes.costUsd)
