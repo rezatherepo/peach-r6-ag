@@ -21,6 +21,7 @@ export type FetchLike = typeof fetch
 
 const TELEGRAM_API_BASE = 'https://api.telegram.org'
 const THIRTY_DAYS_SECONDS = 30 * 24 * 60 * 60
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function resolveStarsSku(input: { kind: 'plan' | 'pack'; sku: string; interval?: 'monthly' | 'annual' }) {
   if (input.kind === 'pack') {
@@ -248,7 +249,7 @@ export async function handleTelegramPaymentUpdate(params: {
   if (update.pre_checkout_query) {
     const q = update.pre_checkout_query
     const payload = parseInvoicePayload(q.invoice_payload)
-    if (!payload || q.currency !== 'XTR') {
+    if (!payload || !UUID_RE.test(payload.orderId) || !UUID_RE.test(payload.userId) || q.currency !== 'XTR') {
       await answerPreCheckoutQuery({
         queryId: q.id,
         ok: false,
@@ -282,41 +283,71 @@ export async function handleTelegramPaymentUpdate(params: {
 
   const chargeId = (sp.telegram_payment_charge_id ?? '').trim()
   const payload = parseInvoicePayload(sp.invoice_payload)
-  if (!chargeId || !payload || sp.currency !== 'XTR') {
+  if (!chargeId || !payload || !UUID_RE.test(payload.orderId) || !UUID_RE.test(payload.userId) || sp.currency !== 'XTR') {
     return { handled: true, type: 'successful_payment', replayed: false, orderId: payload?.orderId ?? '', error: 'invalid_payment' }
   }
 
-  // Record webhook event idempotently
-  const eventRes = await executor.query<{ id: string }>(
-    `insert into public.payment_events (provider, provider_event_id, order_id, payload)
-     values ('telegram_stars', $1, $2, ($3::text)::jsonb)
-     on conflict (provider, provider_event_id) do nothing
-     returning id`,
-    [chargeId, payload.orderId, JSON.stringify(update)],
-  )
-  const isDuplicateEvent = eventRes.rows.length === 0
+  const transition = await executor.transaction(async tx => {
+    const orderRes = await tx.query<{
+      id: string
+      user_id: string
+      kind: 'plan' | 'pack'
+      sku: string
+      status: string
+      pay_amount: string | number | null
+    }>(
+      `select id, user_id, kind, sku, status, pay_amount
+       from public.orders
+       where id = $1 and provider = 'telegram_stars'
+       for update`,
+      [payload.orderId],
+    )
+    const order = orderRes.rows[0]
+    if (!order || order.user_id !== payload.userId) {
+      return { kind: 'error' as const, replayed: false, orderId: payload.orderId, error: 'order_not_found' }
+    }
 
-  const orderRes = await executor.query<{ id: string; user_id: string; kind: 'plan' | 'pack'; sku: string; status: string }>(
-    `select id, user_id, kind, sku, status from public.orders where id = $1 limit 1`,
-    [payload.orderId],
-  )
-  const order = orderRes.rows[0]
-  if (!order || order.user_id !== payload.userId) {
-    return { handled: true, type: 'successful_payment', replayed: isDuplicateEvent, orderId: payload.orderId, error: 'order_not_found' }
+    // Record webhook event idempotently
+    const eventRes = await tx.query<{ id: string }>(
+      `insert into public.payment_events (provider, provider_event_id, order_id, payload)
+       values ('telegram_stars', $1, $2, ($3::text)::jsonb)
+       on conflict (provider, provider_event_id) do nothing
+       returning id`,
+      [chargeId, order.id, JSON.stringify(update)],
+    )
+    const isDuplicateEvent = eventRes.rows.length === 0
+
+    if (order.status === 'paid') {
+      return { kind: 'replayed' as const, orderId: order.id }
+    }
+
+    if (order.status !== 'pending') {
+      return { kind: 'error' as const, replayed: isDuplicateEvent, orderId: order.id, error: 'order_not_pending' }
+    }
+
+    const expectedStars = order.pay_amount === null ? null : Number(order.pay_amount)
+    if (expectedStars !== null && sp.total_amount !== expectedStars) {
+      return { kind: 'error' as const, replayed: isDuplicateEvent, orderId: order.id, error: 'amount_mismatch' }
+    }
+
+    await tx.query(
+      `update public.orders
+          set status = 'paid',
+              provider_payment_id = coalesce(provider_payment_id, $2),
+              paid_at = coalesce(paid_at, now())
+        where id = $1`,
+      [order.id, chargeId],
+    )
+    return { kind: 'credit' as const, order, isDuplicateEvent }
+  })
+
+  if (transition.kind === 'error') {
+    return { handled: true, type: 'successful_payment', replayed: transition.replayed, orderId: transition.orderId, error: transition.error }
   }
-
-  if (order.status === 'paid' && isDuplicateEvent) {
-    return { handled: true, type: 'successful_payment', replayed: true, orderId: order.id }
+  if (transition.kind === 'replayed') {
+    return { handled: true, type: 'successful_payment', replayed: true, orderId: transition.orderId }
   }
-
-  await executor.query(
-    `update public.orders
-        set status = 'paid',
-            provider_payment_id = coalesce(provider_payment_id, $2),
-            paid_at = coalesce(paid_at, now())
-      where id = $1`,
-    [order.id, chargeId],
-  )
+  const { order, isDuplicateEvent } = transition
 
   let grantResult: { balance: number; replayed: boolean }
   if (order.kind === 'pack') {

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
+import { checkSameOrigin } from '@/lib/server/request-security'
 import { isSupabaseMode } from '@/lib/supabase/mode'
 import { createRouteHandlerSupabaseClient } from '@/lib/supabase/route'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest) {
   if (!isSupabaseMode()) {
     return NextResponse.json({ error: 'Supabase Auth is not configured' }, { status: 503 })
   }
+  const csrfBlocked = checkSameOrigin(request)
+  if (csrfBlocked) return csrfBlocked
 
   let rawBody: unknown
   try {

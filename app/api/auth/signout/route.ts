@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { checkSameOrigin } from '@/lib/server/request-security'
 import { isSupabaseMode } from '@/lib/supabase/mode'
 import { createRouteHandlerSupabaseClient } from '@/lib/supabase/route'
 
@@ -6,6 +7,8 @@ export async function POST(request: NextRequest) {
   if (!isSupabaseMode()) {
     return NextResponse.json({ ok: true, redirect: '/' })
   }
+  const csrfBlocked = checkSameOrigin(request)
+  if (csrfBlocked) return csrfBlocked
 
   let scope: 'local' | 'global' = 'local'
   try {

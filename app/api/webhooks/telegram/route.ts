@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getServerEnv } from '@/lib/env'
 import { createPostgresExecutor } from '@/lib/server/ledger'
 import { handleTelegramPaymentUpdate, type TelegramPaymentUpdate } from '@/lib/server/payments/stars'
+import { readBoundedText } from '@/lib/server/request-security'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { isSupabaseMode } from '@/lib/supabase/mode'
 import { extractTelegramStartToken, timingSafeTokenEqual } from '@/lib/telegram-auth'
@@ -21,9 +22,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
+  const bodyRead = await readBoundedText(request)
+  if (!bodyRead.ok) {
+    return NextResponse.json({ error: bodyRead.error }, { status: bodyRead.status })
+  }
+
   let update: TelegramPaymentUpdate
   try {
-    update = (await request.json()) as TelegramPaymentUpdate
+    const parsed = JSON.parse(bodyRead.text) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 400 })
+    }
+    update = parsed as TelegramPaymentUpdate
   } catch {
     return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 400 })
   }
@@ -50,6 +60,7 @@ export async function POST(request: NextRequest) {
     .select('id')
     .eq('telegram_link_token', token)
     .is('deleted_at', null)
+    .is('suspended_at', null)
     .maybeSingle()
 
   if (!profile) {

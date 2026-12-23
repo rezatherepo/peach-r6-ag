@@ -3,6 +3,7 @@ import 'server-only'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import type { SqlExecutor } from '@/lib/server/ledger'
+import { checkSameOrigin } from '@/lib/server/request-security'
 import { isSupabaseMode } from './mode'
 import { createRouteHandlerSupabaseClient } from './route'
 
@@ -29,6 +30,9 @@ export function requireSupabaseConfigured(): NextResponse | null {
 export async function requireSupabaseRouteUser(request: NextRequest): Promise<RouteUserSuccess | RouteUserFailure> {
   const blocked = requireSupabaseConfigured()
   if (blocked) return { ok: false, response: blocked }
+
+  const csrfBlocked = checkSameOrigin(request)
+  if (csrfBlocked) return { ok: false, response: csrfBlocked }
 
   const { supabase, applyCookies } = createRouteHandlerSupabaseClient(request)
   const {

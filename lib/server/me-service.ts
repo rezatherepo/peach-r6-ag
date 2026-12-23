@@ -1,5 +1,6 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import type { Notice, PeachesEntry } from '@/lib/storage-sanitize'
+import { resolveVaultUploadKey } from '@/lib/server/consent-api'
 import { getR2Storage, isR2Configured, userRendersPrefix, userUploadsPrefix, type R2Storage } from '@/lib/storage/r2'
 import {
   buildProfileUpdate,
@@ -250,6 +251,36 @@ export async function deleteMeAccount(params: {
   r2?: R2Storage
 }) {
   const { supabase, admin, userId } = params
+  const willPurgeR2 = Boolean(params.r2 || isR2Configured())
+
+  // 0. Snapshot per-render IDs and private consent vault keys before auth deletion cascades DB rows.
+  const renderIds: string[] = []
+  const consentEvidenceRefs: string[] = []
+  if (willPurgeR2) {
+    const rendersBuilder = admin.from('renders')
+    if (typeof rendersBuilder.select === 'function') {
+      const { data: userRenders } = await rendersBuilder.select('id').eq('user_id', userId)
+      for (const r of (userRenders ?? []) as Array<{ id?: unknown }>) {
+        if (typeof r.id === 'string' && r.id) renderIds.push(r.id)
+      }
+    }
+    const photosBuilder = admin.from('photos')
+    if (typeof photosBuilder.select === 'function') {
+      const { data: userPhotos } = await photosBuilder.select('id').eq('user_id', userId)
+      const photoIds = ((userPhotos ?? []) as Array<{ id?: unknown }>)
+        .map(p => p.id)
+        .filter((id): id is string => typeof id === 'string' && Boolean(id))
+      if (photoIds.length > 0) {
+        const consentBuilder = admin.from('consent')
+        if (typeof consentBuilder.select === 'function') {
+          const { data: grants } = await consentBuilder.select('evidence_ref').in('photo_id', photoIds)
+          for (const g of (grants ?? []) as Array<{ evidence_ref?: unknown }>) {
+            if (typeof g.evidence_ref === 'string' && g.evidence_ref) consentEvidenceRefs.push(g.evidence_ref)
+          }
+        }
+      }
+    }
+  }
 
   // 1. Stop auto-renew / cancel any active subscriptions first
   await admin
@@ -288,14 +319,26 @@ export async function deleteMeAccount(params: {
     return { status: 500 as const, error: 'Unable to delete account' }
   }
 
-  // 6. Purge user-owned R2 objects (uploads + renders) when R2 storage is configured
+  // 6. Purge user-owned R2 objects (uploads, legacy user renders prefix, per-render prefixes, and private R2 vault refs)
   let r2PurgeDeferred = true
-  if (params.r2 || isR2Configured()) {
+  if (willPurgeR2) {
     const r2 = params.r2 ?? getR2Storage()
-    await Promise.all([
+    const uploadsBucket = r2.resolveBucket('uploads')
+    const vaultKeys = Array.from(
+      new Set(
+        consentEvidenceRefs
+          .map(ref => resolveVaultUploadKey(ref, uploadsBucket))
+          .filter((key): key is string => Boolean(key)),
+      ),
+    )
+
+    const tasks: Array<Promise<unknown>> = [
       r2.deletePrefix({ bucket: 'uploads', prefix: userUploadsPrefix(userId) }),
       r2.deletePrefix({ bucket: 'renders', prefix: userRendersPrefix(userId) }),
-    ])
+      ...renderIds.map(renderId => r2.deletePrefix({ bucket: 'renders', prefix: `renders/${renderId}/` })),
+      ...vaultKeys.map(key => r2.delete({ bucket: 'uploads', key }).catch(() => undefined)),
+    ]
+    await Promise.all(tasks)
     r2PurgeDeferred = false
   }
 

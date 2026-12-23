@@ -1,12 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { recordAnalyticsEvent } from '@/lib/server/catalog-api'
 import { createPostgresExecutor } from '@/lib/server/ledger'
+import { checkSameOrigin } from '@/lib/server/request-security'
 import { requireSupabaseConfigured } from '@/lib/supabase/api-auth'
 import { createRouteHandlerSupabaseClient } from '@/lib/supabase/route'
 
 export async function POST(request: NextRequest) {
   const blocked = requireSupabaseConfigured()
   if (blocked) return blocked
+  const csrfBlocked = checkSameOrigin(request)
+  if (csrfBlocked) return csrfBlocked
 
   let body: unknown
   try {

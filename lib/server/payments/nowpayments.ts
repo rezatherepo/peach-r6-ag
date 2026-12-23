@@ -10,6 +10,8 @@ import type { FetchLike } from './stars'
 export const CRYPTO_CURRENCIES = ['USDT-TRC20', 'USDC-ERC20', 'ETH'] as const
 export type CryptoCurrency = (typeof CRYPTO_CURRENCIES)[number]
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 const CURRENCY_CONFIG: Record<
   CryptoCurrency,
   { providerCode: string; payoutEnvKey: 'CRYPTO_PAYOUT_ADDRESS_USDT_TRC20' | 'CRYPTO_PAYOUT_ADDRESS_USDC_ERC20' | 'CRYPTO_PAYOUT_ADDRESS_ETH' }
@@ -230,56 +232,106 @@ export async function handleNowpaymentsIpn(params: {
   if (!orderId || !paymentId) {
     return { status: 400, error: 'Missing order_id or payment_id' }
   }
+  if (!UUID_RE.test(orderId)) {
+    return { status: 400, error: 'Invalid order_id' }
+  }
 
   const mappedStatus = mapNowpaymentsStatus(rawStatus)
   const eventKey = `${paymentId}:${rawStatus.trim().toLowerCase()}`
 
-  const eventRes = await params.executor.query<{ id: string }>(
-    `insert into public.payment_events (provider, provider_event_id, order_id, payload)
-     values ('nowpayments', $1, $2, ($3::text)::jsonb)
-     on conflict (provider, provider_event_id) do nothing
-     returning id`,
-    [eventKey, orderId, JSON.stringify(params.payload)],
-  )
-  const isDuplicateEvent = eventRes.rows.length === 0
-
-  const orderRes = await params.executor.query<{
-    id: string
-    user_id: string
-    kind: 'plan' | 'pack'
-    sku: string
-    status: InternalOrderStatus
-    raw_payload: Record<string, unknown> | null
-  }>(
-    `select id, user_id, kind, sku, status, raw_payload from public.orders where id = $1 limit 1`,
-    [orderId],
-  )
-  const order = orderRes.rows[0]
-  if (!order) {
-    return { status: 404, error: 'Order not found' }
-  }
-
-  // Never downgrade an already paid order on late/duplicate waiting IPNs
-  if (order.status === 'paid') {
-    return { status: 200, ok: true, orderId: order.id, orderStatus: 'paid', credited: false, replayed: true }
-  }
-
-  await params.executor.query(
-    `update public.orders
-        set status = $2,
-            provider_payment_id = coalesce(provider_payment_id, $3),
-            paid_at = case when $2 = 'paid' then coalesce(paid_at, now()) else paid_at end
-      where id = $1`,
-    [order.id, mappedStatus, paymentId],
-  )
-
-  if (mappedStatus !== 'paid') {
-    await params.executor.query(
-      `update public.payment_events set processed_at = now() where provider = 'nowpayments' and provider_event_id = $1`,
-      [eventKey],
+  const transition = await params.executor.transaction(async tx => {
+    const orderRes = await tx.query<{
+      id: string
+      user_id: string
+      kind: 'plan' | 'pack'
+      sku: string
+      status: InternalOrderStatus
+      amount_usd_cents: number
+      provider_invoice_id: string | null
+      raw_payload: Record<string, unknown> | null
+    }>(
+      `select id, user_id, kind, sku, status, amount_usd_cents, provider_invoice_id, raw_payload
+       from public.orders
+       where id = $1 and provider = 'nowpayments'
+       for update`,
+      [orderId],
     )
-    return { status: 200, ok: true, orderId: order.id, orderStatus: mappedStatus, credited: false, replayed: isDuplicateEvent }
+    const order = orderRes.rows[0]
+    if (!order) {
+      return { kind: 'error' as const, status: 404 as const, error: 'Order not found' }
+    }
+
+    if (order.provider_invoice_id && order.provider_invoice_id !== paymentId) {
+      return { kind: 'error' as const, status: 400 as const, error: 'Payment ID mismatch for order' }
+    }
+
+    const eventRes = await tx.query<{ id: string }>(
+      `insert into public.payment_events (provider, provider_event_id, order_id, payload)
+       values ('nowpayments', $1, $2, ($3::text)::jsonb)
+       on conflict (provider, provider_event_id) do nothing
+       returning id`,
+      [eventKey, order.id, JSON.stringify(params.payload)],
+    )
+    const isDuplicateEvent = eventRes.rows.length === 0
+
+    // Never downgrade an already paid or refunded order on late/duplicate IPNs
+    if (order.status === 'paid' || order.status === 'refunded') {
+      return {
+        kind: 'early' as const,
+        orderId: order.id,
+        orderStatus: order.status,
+        replayed: true,
+      }
+    }
+
+    if (mappedStatus === 'paid' && params.payload.price_amount !== undefined && params.payload.price_amount !== null) {
+      const paidUsd = Number(params.payload.price_amount)
+      const expectedUsd = Number(order.amount_usd_cents) / 100
+      if (!Number.isFinite(paidUsd) || paidUsd + 0.01 < expectedUsd) {
+        return { kind: 'error' as const, status: 400 as const, error: 'Paid amount does not cover order total' }
+      }
+    }
+
+    await tx.query(
+      `update public.orders
+          set status = $2,
+              provider_payment_id = coalesce(provider_payment_id, $3),
+              paid_at = case when $2 = 'paid' then coalesce(paid_at, now()) else paid_at end
+        where id = $1`,
+      [order.id, mappedStatus, paymentId],
+    )
+
+    if (mappedStatus !== 'paid') {
+      await tx.query(
+        `update public.payment_events set processed_at = now() where provider = 'nowpayments' and provider_event_id = $1`,
+        [eventKey],
+      )
+      return {
+        kind: 'early' as const,
+        orderId: order.id,
+        orderStatus: mappedStatus,
+        replayed: isDuplicateEvent,
+      }
+    }
+
+    return { kind: 'credit' as const, order, isDuplicateEvent }
+  })
+
+  if (transition.kind === 'error') {
+    return { status: transition.status, error: transition.error }
   }
+  if (transition.kind === 'early') {
+    return {
+      status: 200,
+      ok: true,
+      orderId: transition.orderId,
+      orderStatus: transition.orderStatus,
+      credited: false,
+      replayed: transition.replayed,
+    }
+  }
+
+  const { order, isDuplicateEvent } = transition
 
   // Credit exclusively on confirmed/finished -> idempotent via order:{paymentId}
   let balance = 0

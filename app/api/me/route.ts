@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { checkSameOrigin } from '@/lib/server/request-security'
 import { isSupabaseMode } from '@/lib/supabase/mode'
 import { createRouteHandlerSupabaseClient } from '@/lib/supabase/route'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
@@ -30,6 +31,8 @@ export async function PATCH(request: NextRequest) {
   if (!isSupabaseMode()) {
     return NextResponse.json({ error: 'Supabase Auth is not configured' }, { status: 503 })
   }
+  const csrfBlocked = checkSameOrigin(request)
+  if (csrfBlocked) return csrfBlocked
 
   const { supabase, applyCookies } = createRouteHandlerSupabaseClient(request)
   const {
@@ -52,13 +55,15 @@ export async function PATCH(request: NextRequest) {
   if (result.status !== 200) {
     return applyCookies(NextResponse.json({ error: result.error }, { status: result.status }))
   }
-  return applyCookies(NextResponse.json({ ok: true, profile: result.profile }))
+  return applyCookies(NextResponse.json({ ok: true, profile: result.profile }, { headers: { 'Cache-Control': 'no-store' } }))
 }
 
 export async function DELETE(request: NextRequest) {
   if (!isSupabaseMode()) {
     return NextResponse.json({ error: 'Supabase Auth is not configured' }, { status: 503 })
   }
+  const csrfBlocked = checkSameOrigin(request)
+  if (csrfBlocked) return csrfBlocked
 
   const { supabase, applyCookies } = createRouteHandlerSupabaseClient(request)
   const {
@@ -75,10 +80,13 @@ export async function DELETE(request: NextRequest) {
     return applyCookies(NextResponse.json({ error: result.error }, { status: result.status }))
   }
   return applyCookies(
-    NextResponse.json({
-      ok: true,
-      deleted: true,
-      r2PurgeDeferred: result.r2PurgeDeferred,
-    }),
+    NextResponse.json(
+      {
+        ok: true,
+        deleted: true,
+        r2PurgeDeferred: result.r2PurgeDeferred,
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    ),
   )
 }
