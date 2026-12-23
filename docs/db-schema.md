@@ -1,6 +1,6 @@
 # Database Schema — Peach Studio
 
-Apply the SQL migrations in `supabase/migrations/` in order, through `0005_face_consent.sql`.
+Apply the SQL migrations in `supabase/migrations/` in order, through `0007_consent_lifecycle.sql`.
 Typed mirror: `lib/db/schema.ts` (Drizzle). Seed: `lib/db/seed.ts` + `scripts/seed.ts`.
 PGLite coverage lives in `tests/db/migrations.test.ts` and `tests/server/renders.test.ts`.
 
@@ -24,7 +24,7 @@ npm run db:seed            # idempotent catalog seed (categories, 48 scenes, fla
 | Catalog | `categories`, `scenes`, `scene_categories`, `scene_assets`, `scene_versions`, `scene_prices` | Exactly one `is_try_free` scene (partial unique index); exactly one `active` version per scene (partial unique index) |
 | Uploads | `photos`, `upload_sessions` | Photo lifecycle `uploading → processing → ready | rejected → deleted`; face results stored on the row |
 | Renders | `renders`, `render_inputs`, `render_events`, `render_outputs`, `moderation_reviews`, `render_shares` | `short_id` defaults to `render-<seq>` starting at `render-4822`; status is the state machine in Appendix D of the checklist; events are append-only |
-| Hybrid | `provider_calls`, `consent`, `faces` | Server-only call reservations, verifier evidence and render slot bindings. Output provenance lives on `render_outputs`. |
+| Hybrid | `provider_calls`, `consent`, `faces` | Server-only call reservations, verifier evidence and render slot bindings. Output provenance lives on `render_outputs`. Migration 0006 adds provider settlement identifiers and sampled QA evidence. Migration 0007 adds expiry, retention deadlines and withdrawal triggers. |
 | Engagement | `notifications`, `referrals`, `support_tickets`, `reports`, `analytics_events`, `feature_flags`, `admin_audit_log` | Ticket/report references default to `PS-#####`; one referral row per invitee |
 
 ## Key invariants (enforced by the DB)

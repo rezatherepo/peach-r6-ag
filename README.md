@@ -9,7 +9,7 @@ Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind
 ## Run locally
 
 ```bash
-npm install            # Node 20+ (developed on Node 26 / npm 11)
+npm install            # Node 22+ (developed on Node 26 / npm 11)
 cp .env.example .env.local
 npm run dev -- -p 3110 # http://localhost:3110
 ```
@@ -51,7 +51,7 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
 | `components/` | Shared UI (`peach-ui.tsx`, `photo-picker.tsx`, `growth-overlays.tsx`, `ui/*`) |
 | `lib/` | Demo and API contexts (`user-context`, `renders-context`, `photos-context`), catalog + pricing (`data.ts`, `pricing.ts`), `env.ts`, `flags.ts`, `analytics.ts`, `i18n.tsx` |
 | `lib/db/` | Drizzle schema, DB client, seed SQL builders |
-| `supabase/migrations/` | SQL migrations (0001–0005) |
+| `supabase/migrations/` | SQL migrations (0001–0007) |
 | `scripts/` | Catalog seed and pg-boss worker |
 | `tests/` | Vitest unit + DB migration/RLS tests |
 | `docs/` | ADRs and schema docs |
@@ -61,7 +61,7 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
 
 The [backend checklist](BACKEND-CHECKLIST.md) tracks historical work. The current catalog maps three 5-second beta scenes. Live hosted generation, reviewer integration, verifier intake, calibration and GPU validation remain pending.
 
-Apply migrations in order before starting the worker. Use `PIPELINE_MOCK=true` only for isolated demos. Live jobs need reviewed shot metadata, verified consent per slot, calibrated `PEACH_QA_LIMITS` and an independent reviewer. The default worker does not register hosted transports. See the [hybrid audit](docs/plan/HYBRID-ALIGNMENT.md) for the staged rollout.
+Apply migrations in order before starting the worker. Use `PIPELINE_MOCK=true` only for isolated demos. Live jobs need reviewed shot metadata, verified consent per slot, calibrated `PEACH_QA_LIMITS` and an independent reviewer. The isolated [staging benchmark](docs/plan/LIVE-BENCHMARK.md) registers hosted clients only for its designated render. See the [hybrid audit](docs/plan/HYBRID-ALIGNMENT.md) for the staged rollout.
 
 ## Demo mode (no Supabase env)
 

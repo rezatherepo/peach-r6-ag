@@ -1,5 +1,7 @@
 # Hybrid decision at 9509ffa
 
+This is the historical implementation audit through 4246c67. For subsequent client wiring, 8-second staging, migrations 0006–0007 and current Track B prerequisites, use the [live benchmark runbook](LIVE-BENCHMARK.md).
+
 No reconstruction. Retain route handlers, Postgres, R2 and pg-boss (app/api/renders/route.ts:1, docs/adr/0001-supabase-postgres-auth.md:1, docs/adr/0003-cloudflare-r2-storage.md:1, scripts/worker.ts:21-32). Target references below use C:/Users/Laptop Ache/Downloads/Self-Hosted-Video-Architecture.md:379-452. Sections 11 and 12 describe alternatives (227,313), section 13 controls (381). Historical evidence .qa/logs/24-track-b-phase7.log:13 covers Phase 7 only.
 
 |Component|Baseline and gap|Decision|
