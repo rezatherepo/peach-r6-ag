@@ -17,7 +17,7 @@ Operational reference for leased outbox dispatch, provider-call reconciliation, 
   - `external_id` present → single `provider.poll(external_id)` with a 10 s timeout: `succeeded` settles `success` (cost recorded, `raw_asset = null`); `failed` settles `failed`; `queued`/`running` or poll errors remain unresolved (`provider_in_flight` / `provider_poll_error`).
   - `external_id` null → unresolved (`awaiting_submit_evidence`) while age `< PROVIDER_RECONCILE_GRACE_SECONDS`; past grace settles `failed` with `cost_usd = null` (unknown spend is never coerced to `0`).
 - `retryRender` (`/api/renders/[id]/retry`) reconciles pending calls outside the row-locking transaction, then re-checks inside `FOR UPDATE`; any remaining pending call fails closed with HTTP `409 PROVIDER_CALL_UNRESOLVED` (no `attempt_count` increment, no outbox row).
-- `runRenderReaper` reconciles pending calls before failing and refunding each stale render; poll errors are logged and never abort reaping.
+- `runRenderReaper` reconciles pending calls before failing and refunding each stale render; poll errors are logged and never abort reaping. See also [provider-hardening.md](provider-hardening.md) for transient poll error tolerance that keeps `provider_calls` `pending` with `external_id` rather than settling active jobs as failed.
 
 ## 3. In-Flight Swap Resumption (`lib/server/renders/orchestrator.ts`)
 
