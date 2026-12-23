@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Transport } from '@/lib/providers/hybrid'
+import {
+  defaultRetryBaseMs,
+  defaultSleep,
+  isTransientHttpStatus,
+  parseRetryAfterMs,
+  retryDelayMs,
+} from '@/lib/server/providers/retry'
 import type { R2Storage } from '@/lib/storage/r2'
 
 export const SPICY_STILL = 'alibaba/z-image-turbo-lora/text-to-image'
@@ -17,6 +24,8 @@ export type LiveConfig = {
   authorize: (key: string, usd: number) => Promise<void>
   accepted: (key: string, job: string) => Promise<void>
   fetch?: typeof fetch
+  retryBaseMs?: number
+  sleep?: (ms: number) => Promise<void>
 }
 
 const decimal = z.string().regex(/^\d+(\.\d+)?$/).transform(Number).pipe(z.number().finite().nonnegative())
@@ -31,7 +40,36 @@ async function keep(config: LiveConfig, source: string, render: string, key: str
   if (url.protocol !== 'https:' || url.port || url.username || url.password || !config.hosts.includes(url.hostname)) {
     throw Error('Untrusted result origin')
   }
-  const response = await (config.fetch ?? fetch)(url, { redirect: 'error', signal: AbortSignal.timeout(90_000) })
+  const fetchFn = config.fetch ?? fetch
+  const baseMs = config.retryBaseMs ?? defaultRetryBaseMs()
+  const sleepFn = config.sleep ?? defaultSleep
+
+  // Retry initial result fetch up to 1 time on network/timeout or 408/429/5xx only.
+  // Never retry 4xx, wrong content-type, oversize, empty body, or mid-stream read errors.
+  let response: Response | null = null
+  for (let attempt = 0; attempt <= 1; attempt++) {
+    try {
+      const res = await fetchFn(url, { redirect: 'error', signal: AbortSignal.timeout(90_000) })
+      if (isTransientHttpStatus(res.status) && attempt < 1) {
+        const waitMs =
+          res.status === 429
+            ? parseRetryAfterMs(res.headers.get('retry-after'), 5_000) ?? baseMs
+            : baseMs
+        await res.text().catch(() => '')
+        await sleepFn(waitMs)
+        continue
+      }
+      response = res
+      break
+    } catch (err) {
+      if (attempt < 1) {
+        await sleepFn(baseMs)
+        continue
+      }
+      throw err
+    }
+  }
+  if (!response) throw Error('Unexpected result media')
   const type = response.headers.get('content-type')?.split(';')[0]
   if (!response.ok || !response.body || !type || !(video ? ['video/mp4'] : ['image/png', 'image/jpeg', 'image/webp']).includes(type)) {
     throw Error('Unexpected result media')
@@ -58,13 +96,50 @@ async function keep(config: LiveConfig, source: string, render: string, key: str
 
 export function spicy(config: LiveConfig, apiKey: string): Transport {
   async function call(path: string, payload?: unknown, key?: string) {
-    const response = await (config.fetch ?? fetch)('https://api.spicyapi.ai/api/v1/jobs/' + path, {
-      method: payload ? 'POST' : 'GET', body: payload ? JSON.stringify(payload) : undefined,
-      signal: AbortSignal.timeout(30_000), redirect: 'error',
-      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
-        ...(key ? { 'Idempotency-Key': createHash('sha256').update(key).digest('hex') } : {}) },
-    })
-    if (!response.ok) throw Error('SpicyAPI request failed: ' + response.status)
+    const fetchFn = config.fetch ?? fetch
+    const baseMs = config.retryBaseMs ?? defaultRetryBaseMs()
+    const sleepFn = config.sleep ?? defaultSleep
+    const url = 'https://api.spicyapi.ai/api/v1/jobs/' + path
+    const headers: Record<string, string> = {
+      Authorization: 'Bearer ' + apiKey,
+      'Content-Type': 'application/json',
+      ...(key ? { 'Idempotency-Key': createHash('sha256').update(key).digest('hex') } : {}),
+    }
+    const body = payload ? JSON.stringify(payload) : undefined
+    const method = payload ? 'POST' : 'GET'
+
+    // Retry fetch throws/timeouts and 408/429/5xx up to 2 times (baseMs, baseMs*3).
+    // createTask carries the identical Idempotency-Key across retries; other 4xx / invalid JSON throw immediately.
+    let response: Response | null = null
+    for (let attempt = 0; attempt <= 2; attempt++) {
+      try {
+        const res = await fetchFn(url, {
+          method,
+          body,
+          signal: AbortSignal.timeout(30_000),
+          redirect: 'error',
+          headers,
+        })
+        if (isTransientHttpStatus(res.status) && attempt < 2) {
+          const waitMs =
+            res.status === 429
+              ? parseRetryAfterMs(res.headers.get('retry-after'), 5_000) ?? retryDelayMs(attempt, baseMs)
+              : retryDelayMs(attempt, baseMs)
+          await res.text().catch(() => '')
+          await sleepFn(waitMs)
+          continue
+        }
+        response = res
+        break
+      } catch (err) {
+        if (attempt < 2) {
+          await sleepFn(retryDelayMs(attempt, baseMs))
+          continue
+        }
+        throw err
+      }
+    }
+    if (!response || !response.ok) throw Error('SpicyAPI request failed: ' + (response?.status ?? 'network'))
     return envelope.parse(await response.json()).data
   }
   return async (endpoint, request, key) => {

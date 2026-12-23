@@ -5,6 +5,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { TemplateDuration } from '@/lib/server/templates'
+import {
+  defaultRetryBaseMs,
+  defaultSleep,
+  isTransientHttpStatus,
+  parseRetryAfterMs,
+  retryDelayMs,
+  sleepWithSignal,
+} from '@/lib/server/providers/retry'
 import { getR2Storage, isR2Configured, type R2Storage } from '@/lib/storage/r2'
 
 const execFileAsync = promisify(execFile)
@@ -397,14 +405,43 @@ export class MockSwapProvider implements SwapProvider {
  * Calls Runpod serverless endpoint using RUNPOD_API_KEY + RUNPOD_ENDPOINT_ID
  * with Provider Contract v2 (presigned GET inputs + presigned PUT outputs).
  */
+export interface RealSwapProviderOptions {
+  apiKey?: string
+  endpointId?: string
+  fetch?: typeof fetch
+  submitTimeoutMs?: number
+  retryBaseMs?: number
+  sleep?: (ms: number) => Promise<void>
+}
+
+const DEFAULT_RUNPOD_SUBMIT_TIMEOUT_MS = 30_000
+
 export class RealSwapProvider implements SwapProvider {
   readonly name = 'runpod'
   private readonly apiKey: string
   private readonly endpointId: string
+  private readonly fetchImpl?: typeof fetch
+  private readonly submitTimeoutMs?: number
+  private readonly retryBaseMs?: number
+  private readonly sleepImpl: (ms: number) => Promise<void>
 
-  constructor(options?: { apiKey?: string; endpointId?: string }) {
+  constructor(options?: RealSwapProviderOptions) {
     this.apiKey = options?.apiKey ?? process.env.RUNPOD_API_KEY ?? ''
     this.endpointId = options?.endpointId ?? process.env.RUNPOD_ENDPOINT_ID ?? ''
+    this.fetchImpl = options?.fetch
+    this.submitTimeoutMs = options?.submitTimeoutMs
+    this.retryBaseMs = options?.retryBaseMs
+    this.sleepImpl = options?.sleep ?? defaultSleep
+  }
+
+  private getSubmitTimeoutMs(): number {
+    if (this.submitTimeoutMs !== undefined) return this.submitTimeoutMs
+    const parsed = Number(process.env.RUNPOD_SUBMIT_TIMEOUT_MS ?? DEFAULT_RUNPOD_SUBMIT_TIMEOUT_MS)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_RUNPOD_SUBMIT_TIMEOUT_MS
+  }
+
+  private getRetryBaseMs(): number {
+    return this.retryBaseMs ?? defaultRetryBaseMs()
   }
 
   private assertConfigured(): void {
@@ -418,32 +455,49 @@ export class RealSwapProvider implements SwapProvider {
   async submit(job: SwapJobInput): Promise<{ jobId: string }> {
     this.assertConfigured()
     const payload = buildRunpodSubmitPayload(job)
-    const res = await fetch(`https://api.runpod.ai/v2/${encodeURIComponent(this.endpointId)}/run`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    })
-    if (!res.ok) {
-      throw new Error(`Runpod submit failed (${res.status}): ${(await res.text()).slice(0, 400)}`)
+    const fetchFn = this.fetchImpl ?? fetch
+    const url = `https://api.runpod.ai/v2/${encodeURIComponent(this.endpointId)}/run`
+    const body = JSON.stringify(payload)
+    const timeoutMs = this.getSubmitTimeoutMs()
+    const baseMs = this.getRetryBaseMs()
+
+    // RunPod /run has no idempotency key: retry ONLY on 429 (explicitly not accepted).
+    // Never retry 5xx, network errors, or timeouts (ambiguous -> Gap #7 reconciliation owns it).
+    for (let attempt = 0; attempt <= 2; attempt++) {
+      const res = await fetchFn(url, {
+        method: 'POST',
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body,
+      })
+      if (res.status === 429 && attempt < 2) {
+        const waitMs = parseRetryAfterMs(res.headers.get('retry-after'), 5_000) ?? retryDelayMs(attempt, baseMs)
+        await res.text().catch(() => '')
+        await this.sleepImpl(waitMs)
+        continue
+      }
+      if (!res.ok) {
+        throw new Error(`Runpod submit failed (${res.status}): ${(await res.text().catch(() => '')).slice(0, 400)}`)
+      }
+      const data = (await res.json()) as { id?: unknown }
+      if (!data || typeof data !== 'object' || typeof data.id !== 'string' || !data.id.trim()) {
+        throw new Error('Runpod submit response missing job id')
+      }
+      return { jobId: data.id }
     }
-    const data = (await res.json()) as { id?: string }
-    if (!data.id) throw new Error('Runpod submit response missing job id')
-    return { jobId: data.id }
+    throw new Error('Runpod submit failed (429): retry budget exhausted')
   }
 
   async poll(jobId: string, signal?: AbortSignal): Promise<SwapPollResult> {
     this.assertConfigured()
-    const res = await fetch(
-      `https://api.runpod.ai/v2/${encodeURIComponent(this.endpointId)}/status/${encodeURIComponent(jobId)}`,
-      { signal, headers: { Authorization: `Bearer ${this.apiKey}` } },
-    )
-    if (!res.ok) {
-      return { status: 'failed', error: `Runpod status failed (${res.status})` }
-    }
-    const data = (await res.json()) as {
+    const fetchFn = this.fetchImpl ?? fetch
+    const url = `https://api.runpod.ai/v2/${encodeURIComponent(this.endpointId)}/status/${encodeURIComponent(jobId)}`
+    const baseMs = this.getRetryBaseMs()
+
+    type RunpodStatusPayload = {
       status?: string
       error?: string
       output?: {
@@ -458,6 +512,64 @@ export class RealSwapProvider implements SwapProvider {
         disclosure?: string
         arcface_mean?: number | null
       }
+    }
+    let data: RunpodStatusPayload | null = null
+
+    for (let attempt = 0; attempt <= 2; attempt++) {
+      let res: Response
+      try {
+        res = await fetchFn(url, { signal, headers: { Authorization: `Bearer ${this.apiKey}` } })
+      } catch (err) {
+        if (signal?.aborted) throw err
+        if (attempt < 2) {
+          await sleepWithSignal(retryDelayMs(attempt, baseMs), this.sleepImpl, signal)
+          continue
+        }
+        const msg = err instanceof Error ? err.message : String(err)
+        throw new Error(`Runpod status transient (network): ${msg}`)
+      }
+
+      if (res.status === 404) {
+        return { status: 'failed', error: 'Runpod job not found (404)' }
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(`Runpod status unauthorized (${res.status})`)
+      }
+      if (isTransientHttpStatus(res.status)) {
+        const status = res.status
+        const waitMs =
+          status === 429
+            ? parseRetryAfterMs(res.headers.get('retry-after'), 5_000) ?? retryDelayMs(attempt, baseMs)
+            : retryDelayMs(attempt, baseMs)
+        await res.text().catch(() => '')
+        if (attempt < 2) {
+          await sleepWithSignal(waitMs, this.sleepImpl, signal)
+          continue
+        }
+        throw new Error(`Runpod status transient (${status})`)
+      }
+      if (!res.ok) {
+        throw new Error(`Runpod status failed (${res.status})`)
+      }
+
+      try {
+        const parsed: unknown = await res.json()
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Non-object JSON payload')
+        }
+        data = parsed as RunpodStatusPayload
+        break
+      } catch {
+        if (attempt < 2) {
+          await sleepWithSignal(retryDelayMs(attempt, baseMs), this.sleepImpl, signal)
+          continue
+        }
+        throw new Error('Runpod status transient (invalid JSON)')
+      }
+    }
+
+    if (!data) {
+      throw new Error('Runpod status transient (empty)')
     }
     switch (data.status) {
       case 'IN_QUEUE':
