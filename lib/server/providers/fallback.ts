@@ -11,6 +11,8 @@ export function fallback(config: LiveConfig, storage: R2Storage, apiKey: string,
   return async (model, request, key) => {
     if (model.model !== fallbackModel || request.seconds !== 8 || !apiKey || !endpoint ||
         !Number.isFinite(reserve) || reserve <= 0) throw Error('Invalid fallback settings')
+    if (!request.assetKey.startsWith('renders/' + request.renderId + '/raw/') ||
+        /[:?#]|\.\./.test(request.assetKey)) throw Error('Unexpected reference asset')
     const rawAsset = 'renders/' + request.renderId + '/raw/' + createHash('sha256').update(key).digest('hex') + '.mp4'
     const image = await storage.createPresignedGetUrl({ bucket: 'renders', key: request.assetKey, expiresIn: 1200 })
     const target = await storage.createPresignedPutUrl({ bucket: 'renders', key: rawAsset, contentType: 'video/mp4', expiresIn: 1800 })

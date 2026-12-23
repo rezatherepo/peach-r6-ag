@@ -12,6 +12,7 @@ const settings = z.object({
   PEACH_BENCHMARK_USD: z.coerce.number().positive().finite(),
   PEACH_SWAP_RESERVE_USD: z.coerce.number().positive().finite(),
   PEACH_BENCHMARK_RENDER_ID: z.string().uuid(),
+  PEACH_BENCHMARK_ROUTE: z.enum(['value', 'quality']).default('value'),
   PEACH_REVIEWED_MODELS: z.string().min(1),
 })
 
@@ -63,7 +64,9 @@ export function liveBenchmark(db: SqlExecutor, storage: R2Storage, env: NodeJS.P
     benchmark: { renderId, accepted: config.accepted }, loras: [],
     endpoints: [
       { provider: 'spicyapi', model: SPICY_STILL, task: 'still', tier: 'value', content_label: 'uncensored', verified: true },
-      { provider: 'spicyapi', model: SPICY_VIDEO, task: 'video', tier: 'value', content_label: 'uncensored', verified: true },
+      ...(cfg.PEACH_BENCHMARK_ROUTE === 'quality' ? [] : [
+        { provider: 'spicyapi', model: SPICY_VIDEO, task: 'video', tier: 'value', content_label: 'uncensored', verified: true } as const,
+      ]),
       { provider: 'sogni', model: SOGNI_VIDEO, task: 'video', tier: 'quality', content_label: 'uncensored', verified: true },
       ...(backup ? [{ provider: 'runpod', model: fallbackModel, task: 'video', tier: 'premium', content_label: 'uncensored', verified: true } as const] : []),
     ],

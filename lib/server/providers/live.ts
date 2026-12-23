@@ -67,6 +67,8 @@ export function spicy(config: LiveConfig, apiKey: string): Transport {
   }
   return async (endpoint, request, key) => {
     const video = request.task === 'video'
+    if (video && (!request.assetKey.startsWith('renders/' + request.renderId + '/raw/') ||
+      /[:?#]|\.\./.test(request.assetKey))) throw Error('Unexpected reference asset')
     if (!apiKey || !config.hosts.length || endpoint.model !== (video ? SPICY_VIDEO : SPICY_STILL) ||
       (video && ![5, 8].includes(request.seconds)) || request.loras.length) throw Error('Invalid benchmark configuration')
     const input = video ? { prompt: motion, resolution: '480p', duration_seconds: request.seconds,
@@ -112,6 +114,8 @@ export function sogni(config: LiveConfig, apiKey: string, client = connect): Tra
   return async (endpoint, request, key) => {
     if (!apiKey || !config.hosts.length || endpoint.model !== SOGNI_VIDEO || request.task !== 'video' ||
         request.loras.length || ![5, 8].includes(request.seconds)) throw Error('Invalid Sogni benchmark')
+    if (!request.assetKey.startsWith('renders/' + request.renderId + '/raw/') ||
+      /[:?#]|\.\./.test(request.assetKey)) throw Error('Unexpected reference asset')
     const referenceImage = await config.storage.getBuffer({ bucket: 'renders', key: request.assetKey })
     const sdk = await client(apiKey)
     try {

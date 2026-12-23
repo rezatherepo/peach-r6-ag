@@ -1,3 +1,7 @@
+import { liveBenchmark } from '@/lib/server/providers/benchmark'
+import { SPICY_VIDEO, SPICY_STILL, SOGNI_VIDEO } from '@/lib/server/providers/live'
+import { configuredReview } from '@/lib/server/renders/quality'
+import type { R2Storage } from '@/lib/storage/r2'
 import { stageBenchmark } from '@/lib/server/renders/stage'
 import { benchmarkSummary } from '@/lib/server/renders/benchmark'
 import { bindFaces, requireFaces } from '@/lib/server/renders/consent'
@@ -689,5 +693,72 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     const sig = crypto.createHmac('sha256', secret).update(body).digest('hex')
     expect(verifyWebhookSignature(body, `sha256=${sig}`, secret)).toBe(true)
     expect(verifyWebhookSignature(body, 'sha256=deadbeef', secret)).toBe(false)
+  })
+
+  it('exercises the eight-second staging worker through quote, copy, swap and full-frame review', async () => {
+    const userId = await makeUser(db)
+    const photo = await makeReadyPhoto(db, userId)
+    const renderId = randomUUID(), grant = randomUUID()
+    await db.query(`insert into consent(id,photo_id,scene_id,slot,owner_ref,evidence_ref,owner_18_verified_at,
+      requester_18_verified_at,likeness_granted_at,explicit_granted_at,benchmark_granted_at,expires_at,purge_after)
+      select $1,$2,id,'reference_1','fictional','fixture',now(),now(),now(),now(),now(),
+      now()+interval '1 day',now()+interval '2 days' from scenes where slug='soft-focus'`, [grant, photo])
+    await stageBenchmark(executor, renderId, grant)
+    const root = 'renders/' + renderId + '/'
+    const metadata = JSON.parse(readFileSync('templates/beta/beta-explicit-solo/5s/metadata.json', 'utf8'))
+    metadata.frame_count = 193
+    metadata.duration_seconds = 8
+    metadata.shot_rules = { maxYawDegrees: 10, slowHeadMotion: true, handsClear: true, facesVisible: true }
+    const sign = async ({ key }: { key: string }) => ({ url: 'https://private.example/' + key })
+    const storage = {
+      createPresignedGetUrl: sign, createPresignedPutUrl: sign,
+      getBuffer: async () => Buffer.from(JSON.stringify(metadata)),
+      putBuffer: async ({ key }: { key: string }) => { metadata.sourceKey = key; return { bytes: 5 } },
+      head: async () => ({ exists: true, contentLength: 5 }),
+    } as unknown as R2Storage
+    const hosted = liveBenchmark(executor, storage, { ...process.env, SPICYAPI_KEY: 'test', SOGNI_API_KEY: 'test',
+      PEACH_BENCHMARK_RENDER_ID: renderId, PEACH_RESULT_HOSTS: 'assets.example', PEACH_BENCHMARK_USD: '1',
+      PEACH_SWAP_RESERVE_USD: '0.1', PEACH_REVIEWED_MODELS: [SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO].join(',') })
+    const originalQuery = executor.query.bind(executor)
+    const reviewer = vi.spyOn(executor, 'query').mockImplementation(async (sql, args) => {
+      if (sql.startsWith('select decision from public.moderation_reviews')) return { rows: [{ decision: 'approved' }] }
+      return originalQuery(sql, args)
+    })
+    const fake = vi.fn<typeof fetch>()
+    for (const [taskId, type] of [['still', 'image/png'], ['video', 'video/mp4']]) {
+      const response = (data: unknown) => Response.json({ code: 200, data })
+      fake.mockResolvedValueOnce(response({ quoteId: 'q', estimatedCost: '0.20', maxCharge: '0.20' }))
+        .mockResolvedValueOnce(response({ taskId }))
+        .mockResolvedValueOnce(response({ taskId, state: 'succeeded', settled: true, cost: '0.18',
+          output: { assets: [{ url: 'https://assets.example/file' }] } }))
+        .mockResolvedValueOnce(new Response('bytes', { headers: { 'Content-Type': type } }))
+    }
+    vi.stubGlobal('fetch', fake)
+    const clean1080Key = root + 'clean_1080.mp4'
+    const jobId = randomUUID()
+    await db.query(`insert into moderation_reviews(render_id,decision,scores) values ($1,'approved',$2::jsonb)`,
+      [renderId, JSON.stringify({ assetKey: clean1080Key, jobId, motion: 95, character: 95, scene: 95, lighting: 95, temporal: 95 })])
+    const provider: SwapProvider = { name: 'runpod', submit: async () => ({ jobId }), poll: async () => ({
+      status: 'succeeded', costUsd: 0.01,
+      outputs: { preview720Key: root + 'preview_720.mp4', clean1080Key, posterKey: root + 'poster.jpg',
+        bytes: { preview720: 5, clean1080: 5, poster: 5 } },
+      frameMetrics: [Array.from({ length: 193 }, (_, index) => ({ index, arcfaceCosine: 0.9,
+        runnerUpCosine: 0.1, flicker: 0, jitter: 0, seam: 0, skinDelta: 0, expressionRetention: 1 }))],
+    }) }
+    try {
+      const review = configuredReview(executor, renderId, JSON.stringify({ similarity: 0.6, margin: 0.1, flicker: 1,
+        jitter: 1, seam: 1, skinDelta: 1, expressionRetention: 0.5 }))
+      const result = await orchestrateRender({ executor, renderId, provider, hosted, review, r2: storage })
+      const detail = (await db.query('select error_message from renders where id=$1', [renderId])).rows[0]
+      expect(result.status, JSON.stringify(detail)).toBe('ready')
+      expect(fake).toHaveBeenCalledTimes(8)
+      expect(JSON.parse(String(fake.mock.calls[5][1]?.body)).input.duration_seconds).toBe(8)
+      const report = await benchmarkSummary(executor, [renderId])
+      expect(report).toMatchObject({ accepted: 1, unsettled: 1, knownUsd: 0.36, costPerAcceptedClipUsd: null })
+      expect(report.calls[2].evidence).toHaveProperty('sampled.length', 10)
+    } finally {
+      reviewer.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 })

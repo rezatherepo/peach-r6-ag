@@ -749,7 +749,9 @@ export async function orchestrateRender(params: {
       executor,
       renderId,
       errorCode: 'ORCHESTRATION_ERROR',
-      errorMessage: message.slice(0, 500),
+      errorMessage: params.hosted?.benchmark
+        ? 'Staged benchmark stopped. Reconcile provider calls and review evidence.'
+        : message.slice(0, 500),
     }).catch(() => undefined)
     return { status: 'failed' }
   }

@@ -5,7 +5,7 @@ import { sogni, spicy, SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO, type LiveConfig } 
 import { routeHosted, type Endpoint } from '@/lib/providers/hybrid'
 
 const endpoint: Endpoint = { provider: 'spicyapi', task: 'video', tier: 'value', model: SPICY_VIDEO, verified: true, content_label: 'uncensored' }
-const request = { renderId: 'render', task: 'video' as const, shot: 0, take: 0 as const, seconds: 8, loras: [], assetKey: 'approved' }
+const request = { renderId: 'render', task: 'video' as const, shot: 0, take: 0 as const, seconds: 8, loras: [], assetKey: 'renders/render/raw/approved.png' }
 const source = 'https://results.example/output'
 function config() {
   const response = (data: unknown) => Response.json({ code: 200, data })
