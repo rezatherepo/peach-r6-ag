@@ -486,6 +486,31 @@ export const renderShares = pgTable('render_shares', {
   createdAt: createdAt(),
 })
 
+export const renderOutbox = pgTable(
+  'render_outbox',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    queue: text('queue').notNull(),
+    renderId: uuid('render_id').references(() => renders.id, { onDelete: 'cascade' }),
+    payload: jsonb('payload').notNull().default({}),
+    priority: smallint('priority').notNull().default(0),
+    dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+    leaseOwner: text('lease_owner'),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+  },
+  t => [
+    index('render_outbox_pending_idx')
+      .on(t.priority.desc(), t.createdAt.asc())
+      .where(sql`dispatched_at is null`),
+    index('render_outbox_due_idx')
+      .on(t.priority.desc(), t.createdAt.asc())
+      .where(sql`dispatched_at is null`),
+  ],
+)
+
 // ---------------------------------------------------------------------------
 // Engagement
 // ---------------------------------------------------------------------------

@@ -33,49 +33,129 @@ import { getR2Storage, isR2Configured, type R2Storage } from '@/lib/storage/r2'
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+export interface ClaimedOutboxRow {
+  id: string
+  queue: string
+  render_id: string | null
+  payload: Record<string, unknown>
+  priority: number
+  attempts: number
+  lease_owner: string
+  lease_until: string
+}
+
+export interface ClaimOutboxOptions {
+  now?: Date
+  leaseSeconds?: number
+  owner?: string
+  limit?: number
+}
+
 /**
- * Drain unpublished rows from `public.render_outbox` into pg-boss.
- * Guarantees atomic enqueue with the `postgres.js` render creation transaction.
+ * Claim up to `limit` due rows from `public.render_outbox` under a timed lease.
+ * Rows with `dispatched_at is null` and expired/null `lease_until` are claimed
+ * atomically via `FOR UPDATE SKIP LOCKED` and have `attempts` incremented.
  */
-export async function drainRenderOutbox(executor: SqlExecutor, boss: PgBoss): Promise<number> {
-  const claimed = await executor.transaction(async tx => {
-    const pending = await tx.query<{
+export async function claimRenderOutbox(
+  executor: SqlExecutor,
+  opts?: ClaimOutboxOptions,
+): Promise<ClaimedOutboxRow[]> {
+  const now = opts?.now ?? new Date()
+  const envLease = Number(process.env.OUTBOX_LEASE_SECONDS ?? 30)
+  const defaultLease = Number.isFinite(envLease) && envLease > 0 ? envLease : 30
+  const leaseSeconds = Math.max(1, Math.round(opts?.leaseSeconds ?? defaultLease))
+  const nowIso = now.toISOString()
+  const leaseUntilIso = new Date(now.getTime() + leaseSeconds * 1000).toISOString()
+  const owner = opts?.owner ?? `worker:${process.pid}:${crypto.randomUUID().slice(0, 8)}`
+  const limit = Math.max(1, Math.min(200, Math.round(opts?.limit ?? 50)))
+
+  return executor.transaction(async tx => {
+    const due = await tx.query<{
       id: string
       queue: string
       render_id: string | null
       payload: Record<string, unknown>
       priority: number
+      attempts: number
     }>(
-      `select id, queue, render_id, payload, priority
+      `select id, queue, render_id, payload, priority, attempts
        from public.render_outbox
        where dispatched_at is null
+         and (lease_until is null or lease_until <= $1::timestamptz)
        order by priority desc, created_at asc
-       limit 50
+       limit $2
        for update skip locked`,
+      [nowIso, limit],
     )
-    if (pending.rows.length === 0) return []
-    const ids = pending.rows.map(r => r.id)
-    const placeholders = ids.map((_, i) => `$${i + 1}`).join(', ')
+    if (due.rows.length === 0) return []
+    const ids = due.rows.map(r => r.id)
+    const placeholders = ids.map((_, i) => `$${i + 3}`).join(', ')
     await tx.query(
-      `update public.render_outbox set dispatched_at = now() where id in (${placeholders})`,
-      ids,
+      `update public.render_outbox
+       set lease_owner = $1,
+           lease_until = $2::timestamptz,
+           attempts = attempts + 1
+       where id in (${placeholders})`,
+      [owner, leaseUntilIso, ...ids],
     )
-    return pending.rows
+    return due.rows.map(r => ({
+      ...r,
+      attempts: Number(r.attempts ?? 0) + 1,
+      lease_owner: owner,
+      lease_until: leaseUntilIso,
+    }))
   })
+}
+
+/**
+ * Drain unpublished rows from `public.render_outbox` into pg-boss using timed leases.
+ * Sends each claimed row with deterministic `id: row.id`, stamps `dispatched_at` per
+ * row ONLY after `boss.send` succeeds, and releases failed rows individually without
+ * stranding the rest of the batch.
+ */
+export async function drainRenderOutbox(
+  executor: SqlExecutor,
+  boss: Pick<PgBoss, 'send'>,
+  opts?: ClaimOutboxOptions,
+): Promise<number> {
+  const claimed = await claimRenderOutbox(executor, opts)
 
   let dispatched = 0
+  const errors: Error[] = []
   for (const row of claimed) {
     try {
       await boss.send(row.queue, row.payload, {
+        id: row.id,
         priority: Number(row.priority ?? 0),
         singletonKey: row.render_id ? `${row.queue}:${row.render_id}` : undefined,
       })
+      await executor.query(
+        `update public.render_outbox
+         set dispatched_at = now(),
+             lease_owner = null,
+             lease_until = null,
+             last_error = null
+         where id = $1`,
+        [row.id],
+      )
       dispatched++
     } catch (err) {
-      // Release claim so the next tick retries
-      await executor.query('update public.render_outbox set dispatched_at = null where id = $1', [row.id]).catch(() => undefined)
-      throw err
+      const message = (err instanceof Error ? err.message : String(err)).slice(0, 500)
+      await executor
+        .query(
+          `update public.render_outbox
+           set lease_until = null,
+               lease_owner = null,
+               last_error = $2
+           where id = $1`,
+          [row.id, message],
+        )
+        .catch(() => undefined)
+      errors.push(err instanceof Error ? err : new Error(message))
     }
+  }
+  if (errors.length > 0) {
+    throw errors[0]
   }
   return dispatched
 }
@@ -590,38 +670,53 @@ export async function orchestrateRender(params: {
         provider: provider.name, model: defaults.variant, label: 'internal',
         payload: [templateInfo.videoKey, photoKeys, render.quality, defaults],
       })
-      if (!reserved) return { status: 'skipped' }
-      const photos = await signPhotos()
-      const submitted = await provider.submit({
-        renderId,
-        actorCount,
-        faceMap,
-        templateSlug: templateInfo.templateSlug,
-        duration: templateInfo.duration,
-        templateVideoPath: templateInfo.videoKey,
-        metadataPath: templateInfo.metadataKey,
-        maskPaths: templateInfo.maskKeys,
-        audioPath: templateInfo.audioKey,
-        templateVideoUrl,
-        metadataUrl,
-        maskUrls,
-        audioUrl,
-        photos,
-        quality: render.quality,
-        defaults,
-        outputs: {
-          preview720Key,
-          clean1080Key,
-          posterKey,
-          preview720PutUrl,
-          clean1080PutUrl,
-          posterPutUrl,
-        },
-      })
+      let submitted: { jobId: string }
+      let resumed = false
+      if (!reserved) {
+        const existingRes = await executor.query<{ status: string; external_id: string | null }>(
+          'select status, external_id from public.provider_calls where idempotency_key = $1 limit 1',
+          [callKey],
+        )
+        const existing = existingRes.rows[0]
+        if (existing && existing.status === 'pending' && existing.external_id) {
+          submitted = { jobId: existing.external_id }
+          resumed = true
+        } else {
+          return { status: 'skipped' }
+        }
+      } else {
+        const photos = await signPhotos()
+        submitted = await provider.submit({
+          renderId,
+          actorCount,
+          faceMap,
+          templateSlug: templateInfo.templateSlug,
+          duration: templateInfo.duration,
+          templateVideoPath: templateInfo.videoKey,
+          metadataPath: templateInfo.metadataKey,
+          maskPaths: templateInfo.maskKeys,
+          audioPath: templateInfo.audioKey,
+          templateVideoUrl,
+          metadataUrl,
+          maskUrls,
+          audioUrl,
+          photos,
+          quality: render.quality,
+          defaults,
+          outputs: {
+            preview720Key,
+            clean1080Key,
+            posterKey,
+            preview720PutUrl,
+            clean1080PutUrl,
+            posterPutUrl,
+          },
+        })
 
-      if (benchmark) await benchmark.accepted(callKey, submitted.jobId)
-      else if (submitted.jobId) {
-        await executor.query('update public.provider_calls set external_id=$2 where idempotency_key=$1', [callKey, submitted.jobId])
+        if (benchmark) await benchmark.accepted(callKey, submitted.jobId)
+        else if (submitted.jobId) {
+          await executor.query('update public.provider_calls set external_id=$2 where idempotency_key=$1', [callKey, submitted.jobId])
+        }
       }
 
       // Stage 2: rendering (15 -> 80)
@@ -631,11 +726,11 @@ export async function orchestrateRender(params: {
           to: 'rendering',
           stage: 'rendering',
           progress: 20,
-          message: 'Running face swap',
+          message: resumed ? 'Resuming face swap' : 'Running face swap',
           provider: provider.name,
           providerJobId: submitted.jobId,
-          allowSameStatusProgress: take > 0,
-          data: { swapDefaults: defaults, take },
+          allowSameStatusProgress: take > 0 || resumed,
+          data: { swapDefaults: defaults, take, ...(resumed ? { resumed: true } : {}) },
         }),
       )
 
