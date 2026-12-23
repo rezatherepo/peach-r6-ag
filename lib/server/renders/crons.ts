@@ -1,22 +1,30 @@
 import { runConsentPurge, type PurgeR2Storage } from '@/lib/server/consent-api'
 import { expireLots, reconcile, type SqlExecutor } from '@/lib/server/ledger'
-import { getPollBudget } from '@/lib/server/providers/swap'
+import { createDefaultSwapProvider, getPollBudget, type SwapProvider } from '@/lib/server/providers/swap'
 import { finalizeRenderFailure } from '@/lib/server/renders/orchestrator'
+import { reconcilePendingProviderCalls } from '@/lib/server/renders/recovery'
 import { ACTIVE_RENDER_STATUSES } from '@/lib/server/renders/state-machine'
 
 /**
  * Reaps renders stuck in an active state longer than `timeoutSeconds`.
- * Marks them `failed` (`timeout`) and refunds held Peaches automatically.
+ * Reconciles pending provider calls first (best-effort; poll errors are logged and
+ * do not abort reaping), then marks them `failed` (`timeout`) and refunds held Peaches.
  */
 export async function runRenderReaper(
   executor: SqlExecutor,
-  options?: { timeoutSeconds?: number; now?: Date },
+  options?: {
+    timeoutSeconds?: number
+    now?: Date
+    provider?: Pick<SwapProvider, 'name' | 'poll'>
+    graceSeconds?: number
+  },
 ): Promise<{ reaped: number; renderIds: string[] }> {
   const runpodBudget = getPollBudget('runpod')
   const envTimeout = Number(process.env.RENDER_TIMEOUT_SECONDS ?? 1320)
   const defaultTimeout = Math.max(1320, envTimeout, runpodBudget.totalTimeoutSeconds + 120)
   const timeoutSeconds = options?.timeoutSeconds ?? defaultTimeout
-  const cutoffIso = new Date((options?.now ?? new Date()).getTime() - timeoutSeconds * 1000).toISOString()
+  const now = options?.now ?? new Date()
+  const cutoffIso = new Date(now.getTime() - timeoutSeconds * 1000).toISOString()
 
   const placeholders = ACTIVE_RENDER_STATUSES.map((_, i) => `$${i + 2}`).join(', ')
   const staleRes = await executor.query<{ id: string; status: string; provider_job_id: string | null }>(
@@ -28,8 +36,21 @@ export async function runRenderReaper(
     [cutoffIso, ...ACTIVE_RENDER_STATUSES],
   )
 
+  const provider = staleRes.rows.length > 0 ? (options?.provider ?? createDefaultSwapProvider()) : null
   const renderIds: string[] = []
   for (const row of staleRes.rows) {
+    if (provider) {
+      try {
+        await reconcilePendingProviderCalls(executor, {
+          renderId: row.id,
+          provider,
+          now,
+          graceSeconds: options?.graceSeconds,
+        })
+      } catch (err) {
+        console.error(`[render.reaper] reconcile failed for render=${row.id}:`, err)
+      }
+    }
     await finalizeRenderFailure({
       executor,
       renderId: row.id,

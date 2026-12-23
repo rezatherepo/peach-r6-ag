@@ -6,8 +6,10 @@ import {
   type SqlExecutor,
   type SqlQueryClient,
 } from '@/lib/server/ledger'
+import { createDefaultSwapProvider, type SwapProvider } from '@/lib/server/providers/swap'
 import { QUEUES } from '@/lib/server/queue'
 import { RenderApiError } from '@/lib/server/renders/create'
+import { reconcilePendingProviderCalls } from '@/lib/server/renders/recovery'
 import {
   insertNotification,
   recordAnalyticsEvent,
@@ -382,8 +384,43 @@ export async function retryRender(params: {
   executor: SqlExecutor
   userId: string
   renderId: string
+  provider?: Pick<SwapProvider, 'name' | 'poll'>
   now?: Date
+  graceSeconds?: number
 }) {
+  // Pre-check outside row-locking transaction so remote provider polling never holds DB row locks.
+  const preRes = await params.executor.query<RawRenderRow>(
+    'select * from public.renders where (id::text = $1 or short_id = $1) limit 1',
+    [params.renderId],
+  )
+  const preRow = preRes.rows[0]
+  if (!preRow) throw new RenderApiError(404, 'RENDER_NOT_FOUND', 'Render not found.')
+  if (preRow.user_id !== params.userId) throw new RenderApiError(403, 'FORBIDDEN', 'Forbidden.')
+  if (preRow.status !== 'failed') {
+    throw new RenderApiError(409, 'RETRY_NOT_ALLOWED', 'Only failed renders can be retried.')
+  }
+  if (preRow.peaches_refunded) {
+    throw new RenderApiError(
+      409,
+      'RENDER_ALREADY_REFUNDED',
+      'This render was already refunded. Create a new render to try again.',
+    )
+  }
+  await authorizeDelivery(params.executor, preRow, params.now)
+
+  const prePending = await params.executor.query<{ cnt: string | number }>(
+    `select count(*)::int as cnt from public.provider_calls where render_id = $1 and status = 'pending'`,
+    [preRow.id],
+  )
+  if (Number(prePending.rows[0]?.cnt ?? 0) > 0) {
+    await reconcilePendingProviderCalls(params.executor, {
+      renderId: preRow.id,
+      provider: params.provider ?? createDefaultSwapProvider(),
+      now: params.now,
+      graceSeconds: params.graceSeconds,
+    })
+  }
+
   return params.executor.transaction(async tx => {
     const res = await tx.query<RawRenderRow>(
       'select * from public.renders where (id::text = $1 or short_id = $1) for update',
@@ -404,6 +441,18 @@ export async function retryRender(params: {
     }
 
     await authorizeDelivery(tx, row, params.now)
+
+    const pendingRes = await tx.query<{ cnt: string | number }>(
+      `select count(*)::int as cnt from public.provider_calls where render_id = $1 and status = 'pending'`,
+      [row.id],
+    )
+    if (Number(pendingRes.rows[0]?.cnt ?? 0) > 0) {
+      throw new RenderApiError(
+        409,
+        'PROVIDER_CALL_UNRESOLVED',
+        'Previous provider job is still in flight or awaiting reconciliation. Please retry shortly.',
+      )
+    }
 
     await tx.query(
       `update public.renders
