@@ -642,12 +642,37 @@ export const consent = pgTable('consent', {
   benchmarkGrantedAt: timestamp('benchmark_granted_at', { withTimezone: true }),
   ownerRef: text('owner_ref').notNull(),
   evidenceRef: text('evidence_ref').notNull().unique(),
+  verificationMethod: text('verification_method'),
   owner18VerifiedAt: timestamp('owner_18_verified_at', { withTimezone: true }).notNull(),
   requester18VerifiedAt: timestamp('requester_18_verified_at', { withTimezone: true }).notNull(),
   likenessGrantedAt: timestamp('likeness_granted_at', { withTimezone: true }).notNull(),
   explicitGrantedAt: timestamp('explicit_granted_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
-}, t => [uniqueIndex('consent_active').on(t.photoId, t.sceneId, t.slot).where(sql`${t.revokedAt} is null`)])
+  revokedReason: text('revoked_reason'),
+  purgedAt: timestamp('purged_at', { withTimezone: true }),
+  purgeEvidence: jsonb('purge_evidence'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [
+  uniqueIndex('consent_active').on(t.photoId, t.sceneId, t.slot).where(sql`${t.revokedAt} is null`),
+  index('consent_purge_due_idx').on(t.purgeAfter).where(sql`${t.purgedAt} is null and ${t.purgeAfter} is not null`),
+  index('consent_photo_active_idx').on(t.photoId).where(sql`${t.revokedAt} is null and ${t.purgedAt} is null`),
+])
+
+export const consentEvents = pgTable('consent_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  consentId: uuid('consent_id').notNull().references(() => consent.id, { onDelete: 'cascade' }),
+  actor: text('actor').notNull(),
+  route: text('route'),
+  action: text('action').notNull(),
+  reason: text('reason'),
+  beforeState: jsonb('before_state'),
+  afterState: jsonb('after_state'),
+  createdAt: createdAt(),
+}, t => [
+  index('consent_events_consent_idx').on(t.consentId, t.createdAt.desc()),
+  index('consent_events_action_idx').on(t.action, t.createdAt.desc()),
+])
 
 export const faces = pgTable('faces', {
   renderId: uuid('render_id').notNull().references(() => renders.id, { onDelete: 'cascade' }),
