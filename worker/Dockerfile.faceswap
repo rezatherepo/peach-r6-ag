@@ -77,14 +77,38 @@ RUN python3.11 -m pip install "runpod>=1.7,<2" "insightface==0.7.3" \
     && python3.11 -m pip install --force-reinstall --no-deps onnxruntime-gpu==1.26.0 \
     && python3.11 -c "import cv2, insightface, onnx, onnxruntime, runpod"
 
-# 3.7.1 force-download accepts scope/provider/log options only.
-RUN cd "$FACEFUSION_DIR" && python3.11 facefusion.py force-download --download-scope lite
+# Keep upstream download validation, but omit unused processors and celebrity DFM
+# packs: even the upstream "lite" scope otherwise exhausts a hosted build runner.
+RUN cd "$FACEFUSION_DIR" && python3.11 - <<'PY'
+import sys
+from pathlib import Path
+from facefusion import core
+
+required = {
+    "2dfan4", "arcface_w600k_r50", "bisenet_resnet_34", "fairface",
+    "fan_68_5", "real_esrgan_x2", "yoloface_8n", "nsfw_1", "nsfw_2",
+    "nsfw_3", "xseg_2", "hyperswap_1c_256", "gfpgan_1.4",
+}
+
+def selected_download(download):
+    def run(model_set):
+        selected = {key: value for key, value in model_set.items()
+                    if Path(value["path"]).stem in required}
+        return download(selected) if selected else True
+    return run
+
+core.conditional_download_hashes = selected_download(core.conditional_download_hashes)
+core.conditional_download_sources = selected_download(core.conditional_download_sources)
+sys.argv = ["facefusion.py", "force-download", "--download-scope", "lite"]
+core.cli()
+PY
 # Exact bytes from FaceFusion release assets and the evaluated buffalo_l pack.
 RUN python3.11 - <<'PY'
 from pathlib import Path
 from insightface.utils.storage import ensure_available
 
 ff = Path("/opt/facefusion/.assets/models")
+assert (ff / "gfpgan_1.4.onnx").is_file(), "Missing face enhancer"
 buffalo = Path(ensure_available("models", "buffalo_l"))
 for root, expected in [(ff, {
     "2dfan4": 97904803, "arcface_w600k_r50": 174388474,
