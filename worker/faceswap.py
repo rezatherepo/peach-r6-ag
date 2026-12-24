@@ -49,6 +49,22 @@ DEFAULT_SWAPPER_WEIGHT = 0.6
 DEFAULT_OCCLUDER = "xseg_2"
 DEFAULT_PARSER = "bisenet_resnet_34"
 DEFAULT_TRACKER_SCORE = 0.3
+DEFAULT_ENHANCER_MODEL = "gfpgan_1.4"
+DEFAULT_ENHANCER_BLEND = 70
+DEFAULT_EXPRESSION_MODEL = "live_portrait"
+DEFAULT_EXPRESSION_FACTOR = 85
+DEFAULT_FACE_MASK_REGIONS = [
+    "skin",
+    "left-eyebrow",
+    "right-eyebrow",
+    "left-eye",
+    "right-eye",
+    "nose",
+    "mouth",
+    "upper-lip",
+    "lower-lip",
+]
+SUBTLE_FILM_GRADE_VF = "eq=contrast=1.03:saturation=1.02,unsharp=5:5:0.35:3:3:0.0,noise=alls=3:allf=t+u"
 
 
 @dataclass
@@ -161,9 +177,14 @@ def _extract_png_sequence(video_path: Path, out_dir: Path) -> float:
 
 
 def _encode_png_sequence(
-    frames_dir: Path, source_audio_video: Path, output_path: Path, fps: float
+    frames_dir: Path,
+    source_audio_video: Path,
+    output_path: Path,
+    fps: float,
+    post_grade: Optional[str] = None,
 ) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    vf_args = ["-vf", SUBTLE_FILM_GRADE_VF] if post_grade == "film_subtle" else []
     subprocess.run(
         [
             "ffmpeg",
@@ -178,6 +199,7 @@ def _encode_png_sequence(
             "0:v:0",
             "-map",
             "1:a?",
+            *vf_args,
             "-c:v",
             "libx264",
             "-preset",
@@ -430,14 +452,31 @@ class _FaceFusion371Adapter:
         gender_filter: Optional[str] = None,
         tracker_score: float = DEFAULT_TRACKER_SCORE,
         isolated: bool = False,
+        expression_restorer: bool = False,
+        expression_factor: int = DEFAULT_EXPRESSION_FACTOR,
+        region_mask: bool = False,
+        enhancer_model: str = DEFAULT_ENHANCER_MODEL,
+        enhancer_blend: Optional[int] = None,
+        swapper_weight: Optional[float] = None,
+        face_mask_blur: Optional[float] = None,
     ) -> list[str]:
+        processors = ["face_swapper"]
+        if expression_restorer:
+            processors.append("expression_restorer")
+        if isolated:
+            processors.append("face_enhancer")
+
+        mask_types = ["box", "occlusion", *(["region"] if region_mask else [])]
+        resolved_weight = DEFAULT_SWAPPER_WEIGHT if swapper_weight is None else swapper_weight
+
         cmd = [
             self.python_bin,
             str(self.ff_dir / "facefusion.py"),
             "headless-run",
             "--processors",
-            "face_swapper",
-            *(["face_enhancer", "--face-enhancer-model", "gfpgan_1.4"] if isolated else []),
+            *processors,
+            *(["--expression-restorer-model", DEFAULT_EXPRESSION_MODEL, "--expression-restorer-factor", str(int(expression_factor))] if expression_restorer else []),
+            *(["--face-enhancer-model", enhancer_model, *(["--face-enhancer-blend", str(int(enhancer_blend))] if enhancer_blend is not None else [])] if isolated else []),
             "--execution-providers",
             execution_provider,
             "--face-swapper-model",
@@ -445,10 +484,11 @@ class _FaceFusion371Adapter:
             "--face-swapper-pixel-boost",
             pixel_boost,
             "--face-swapper-weight",
-            f"{DEFAULT_SWAPPER_WEIGHT:g}",
+            f"{resolved_weight:g}",
             "--face-mask-types",
-            "box",
-            "occlusion",
+            *mask_types,
+            *(["--face-mask-regions", *DEFAULT_FACE_MASK_REGIONS] if region_mask else []),
+            *(["--face-mask-blur", f"{face_mask_blur:g}"] if face_mask_blur is not None else []),
             "--face-occluder-model",
             DEFAULT_OCCLUDER,
             "--face-parser-model",
@@ -530,6 +570,14 @@ def swap(
     ref_distance: Optional[float] = None,
     execution_provider: str = "cuda",
     keep_temp: bool = False,
+    expression_restorer: bool = False,
+    expression_factor: int = DEFAULT_EXPRESSION_FACTOR,
+    region_mask: bool = False,
+    enhancer_model: str = DEFAULT_ENHANCER_MODEL,
+    enhancer_blend: Optional[int] = None,
+    swapper_weight: Optional[float] = None,
+    face_mask_blur: Optional[float] = None,
+    post_grade: Optional[str] = None,
 ) -> SwapResult:
     """Swap 1, 2, or 3 user photo slots onto a template MP4.
 
@@ -607,6 +655,13 @@ def swap(
                     selector_mode="one",  # single isolated face inside mask!
                     execution_provider=execution_provider,
                     tracker_score=tracker_score,
+                    expression_restorer=expression_restorer,
+                    expression_factor=expression_factor,
+                    region_mask=region_mask,
+                    enhancer_model=enhancer_model,
+                    enhancer_blend=enhancer_blend,
+                    swapper_weight=swapper_weight,
+                    face_mask_blur=face_mask_blur,
                 )
                 commands.append(cmd)
                 elapsed = adapter.run(cmd)
@@ -619,7 +674,7 @@ def swap(
                 actor_video_in.unlink(missing_ok=True)
                 actor_video_out.unlink(missing_ok=True)
 
-            _encode_png_sequence(base_frames, tpl, out_path, fps)
+            _encode_png_sequence(base_frames, tpl, out_path, fps, post_grade=post_grade)
         elif resolved_mode == "mask_crop":
             w = int(meta.get("width", 1920))
             h = int(meta.get("height", 1080))
@@ -644,6 +699,13 @@ def swap(
                     selector_mode="one",
                     execution_provider=execution_provider,
                     tracker_score=tracker_score,
+                    expression_restorer=expression_restorer,
+                    expression_factor=expression_factor,
+                    region_mask=region_mask,
+                    enhancer_model=enhancer_model,
+                    enhancer_blend=enhancer_blend,
+                    swapper_weight=swapper_weight,
+                    face_mask_blur=face_mask_blur,
                 )
                 commands.append(cmd)
                 elapsed = adapter.run(cmd)
@@ -656,7 +718,7 @@ def swap(
                 actor_video_in.unlink(missing_ok=True)
                 actor_video_out.unlink(missing_ok=True)
 
-            _encode_png_sequence(base_frames, tpl, out_path, fps)
+            _encode_png_sequence(base_frames, tpl, out_path, fps, post_grade=post_grade)
         elif resolved_mode == "unmasked_one":
             if len(source_photos) != 1:
                 raise ValueError("unmasked_one supports Solo (1 photo slot) only.")

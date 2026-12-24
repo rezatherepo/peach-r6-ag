@@ -183,3 +183,94 @@ def test_mask_crop_covers_full_mask_motion_and_swapper_weight(tmp_path):
     )
     assert "--face-swapper-weight" in cmd
     assert cmd[cmd.index("--face-swapper-weight") + 1] == "0.6"
+
+
+def test_worker_v2_expression_restorer_region_mask_and_film_grade(tmp_path):
+    import json
+    import shutil
+    from faceswap import _encode_png_sequence, _FaceFusion371Adapter
+    from faceswap_handler import handle_job
+
+    cmd = _FaceFusion371Adapter().build_headless_cmd(
+        source_paths=["front.jpg", "angle.jpg"],
+        target_path=Path("in.mp4"),
+        output_path=Path("out.mp4"),
+        variant="hyperswap_1b_256",
+        pixel_boost="512x512",
+        selector_mode="one",
+        isolated=True,
+        expression_restorer=True,
+        expression_factor=85,
+        region_mask=True,
+        enhancer_blend=70,
+        swapper_weight=0.7,
+    )
+    p_idx = cmd.index("--processors") + 1
+    assert cmd[p_idx:p_idx + 3] == ["face_swapper", "expression_restorer", "face_enhancer"]
+    m_idx = cmd.index("--face-mask-types") + 1
+    assert cmd[m_idx:m_idx + 3] == ["box", "occlusion", "region"]
+    assert cmd[cmd.index("--expression-restorer-model") + 1] == "live_portrait"
+    assert cmd[cmd.index("--expression-restorer-factor") + 1] == "85"
+    assert cmd[cmd.index("--face-enhancer-blend") + 1] == "70"
+    assert cmd[cmd.index("--face-swapper-weight") + 1] == "0.7"
+    assert "--face-mask-regions" in cmd
+
+    # Verify film_subtle ffmpeg filtergraph + 4s (97f) handler support + multi-photo slots
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    clip_4s = tmp_path / "clip4s.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=black:s=64x64:r=24",
+         "-frames:v", "97", "-c:v", "libx264", str(clip_4s)],
+        check=True,
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(clip_4s), "-frames:v", "2", str(frames_dir / "%06d.png")],
+        check=True,
+    )
+    graded = tmp_path / "graded.mp4"
+    _encode_png_sequence(frames_dir, clip_4s, graded, 24.0, post_grade="film_subtle")
+    assert graded.is_file() and graded.stat().st_size > 0
+
+    meta = tmp_path / "meta.json"
+    meta.write_text(json.dumps({
+        "width": 720, "height": 1280, "fps": 24, "frame_count": 97,
+        "actor_count": 1, "acceptance": {"status": "pass"}, "authoring_warnings": [],
+        "actors": [{"actor_id": "actor_1", "ref_frame": 0, "ref_pos": 0, "mask_video_path": "masks/actor_1.mp4"}],
+    }))
+    p1 = tmp_path / "front.jpg"
+    p2 = tmp_path / "angle.jpg"
+    p1.write_bytes(b"FRONT")
+    p2.write_bytes(b"ANGLE")
+
+    captured_slots = []
+
+    def fake_swap(video, slots, info, out, *args):
+        captured_slots.append(slots)
+        shutil.copyfile(video, out)
+
+    res = handle_job(
+        {
+            "input": {
+                "render_id": "4s-multi-photo",
+                "duration": "4s",
+                "quality": "720p",
+                "template_slug": "soft-focus",
+                "template_video_url": clip_4s.as_uri(),
+                "metadata_url": meta.as_uri(),
+                "photos": [[p1.as_uri(), p2.as_uri()]],
+                "mask_urls": [clip_4s.as_uri()],
+                "output_keys": {"preview_720": "p720.mp4", "clean_1080": "c1080.mp4", "poster": "p.jpg"},
+                "output_put_urls": {
+                    "preview_720": (tmp_path / "out720.mp4").as_uri(),
+                    "clean_1080": (tmp_path / "out1080.mp4").as_uri(),
+                    "poster": (tmp_path / "out.jpg").as_uri(),
+                },
+            }
+        },
+        swap_runner=fake_swap,
+        upscale_runner=lambda src, dst, wd: shutil.copyfile(src, dst),
+        compute_arcface=False,
+    )
+    assert res["preview_720_key"] == "p720.mp4"
+    assert len(captured_slots) == 1 and len(captured_slots[0][0]) == 2

@@ -95,8 +95,13 @@ def _mux_audio(video_in: Path, audio_in: Path, video_out: Path) -> None:
     )
 
 
-def _run_path_e_1080p(swapped_720: Path, out_1080: Path, work_dir: Path) -> None:
-    """Path E: FaceFusion real_esrgan_x2 -> Lanczos 1080x1920 -> libx264 crf 19."""
+def _run_path_e_1080p(
+    swapped_720: Path,
+    out_1080: Path,
+    work_dir: Path,
+    post_grade: Optional[str] = "film_subtle",
+) -> None:
+    """Path E: FaceFusion real_esrgan_x2 -> Lanczos 1080x1920 (+ optional micro-grade) -> libx264 crf 19."""
     tmp_esrgan = work_dir / "_esrgan_2x.mp4"
     cmd_esrgan = [
         DEFAULT_FF_PY,
@@ -116,11 +121,17 @@ def _run_path_e_1080p(swapped_720: Path, out_1080: Path, work_dir: Path) -> None
     if res.returncode != 0:
         raise RuntimeError(f"Path E real_esrgan_x2 failed ({res.returncode}): {res.stderr[-1000:]}")
 
+    vf = "scale=1080:1920:flags=lanczos"
+    if post_grade == "film_subtle":
+        vf = (
+            f"{vf},eq=contrast=1.03:saturation=1.02,"
+            "unsharp=5:5:0.35:3:3:0.0,noise=alls=3:allf=t+u"
+        )
     subprocess.run(
         [
             "ffmpeg", "-y", "-v", "error",
             "-i", str(tmp_esrgan),
-            "-vf", "scale=1080:1920:flags=lanczos",
+            "-vf", vf,
             "-c:v", "libx264", "-crf", "19", "-pix_fmt", "yuv420p",
             "-c:a", "copy", "-movflags", "+faststart",
             str(out_1080),
@@ -160,8 +171,20 @@ def _default_swap_runner(
     mode: str,
     variant: str,
     pixel_boost: str,
+    *,
+    defaults: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     from faceswap import swap  # type: ignore
+
+    cfg = defaults or {}
+    v2_enabled = os.environ.get("PEACH_WORKER_REALISM_V2", "1") != "0"
+    expression_restorer = bool(cfg.get("expression_restorer", v2_enabled))
+    expression_factor = int(cfg.get("expression_factor", 85))
+    region_mask = bool(cfg.get("region_mask", v2_enabled))
+    enhancer_model = str(cfg.get("enhancer_model", "gfpgan_1.4"))
+    enhancer_blend = int(cfg.get("enhancer_blend", 70)) if cfg.get("enhancer_blend") is not None or v2_enabled else None
+    swapper_weight = float(cfg.get("swapper_weight", 0.7)) if cfg.get("swapper_weight") is not None or v2_enabled else None
+    post_grade = str(cfg.get("post_grade", "film_subtle")) if (cfg.get("post_grade") or v2_enabled) else None
 
     sr = swap(
         template_video,
@@ -172,6 +195,13 @@ def _default_swap_runner(
         variant=variant,
         pixel_boost=pixel_boost,
         execution_provider="cuda",
+        expression_restorer=expression_restorer,
+        expression_factor=expression_factor,
+        region_mask=region_mask,
+        enhancer_model=enhancer_model,
+        enhancer_blend=enhancer_blend,
+        swapper_weight=swapper_weight,
+        post_grade=post_grade,
     )
     return {
         "mode": sr.mode,
@@ -183,7 +213,12 @@ def _default_swap_runner(
 
 
 def _default_upscale_runner(swapped_720: Path, out_1080: Path, work_dir: Path) -> None:
-    _run_path_e_1080p(swapped_720, out_1080, work_dir)
+    _run_path_e_1080p(
+        swapped_720,
+        out_1080,
+        work_dir,
+        post_grade="film_subtle" if os.environ.get("PEACH_WORKER_REALISM_V2", "1") != "0" else None,
+    )
 
 
 def _default_poster_runner(video_path: Path, poster_path: Path) -> None:
@@ -227,7 +262,7 @@ def _check_metadata(meta: dict, count: int, duration: str) -> None:
     actors = meta.get("actors", [])
     if (count not in (1, 2, 3) or meta.get("actor_count") != count or len(actors) != count
             or meta.get("authoring_warnings") != [] or meta.get("fps") != 24
-            or meta.get("frame_count") != {"5s": 121, "8s": 193}.get(duration, -1)):
+            or meta.get("frame_count") != {"4s": 97, "5s": 121, "8s": 193}.get(duration, -1)):
         raise ValueError("Invalid template or photo count")
     for i, actor in enumerate(actors, 1):
         if actor.get("actor_id") != f"actor_{i}" or actor.get("mask_video_path") != f"masks/actor_{i}.mp4":
@@ -251,15 +286,24 @@ def handle_job(
     metadata_url = str(inp["metadata_url"])
     mask_urls = [str(u) for u in inp.get("mask_urls", [])]
     audio_url = inp.get("audio_url")
-    photo_urls = [str(u) for u in inp.get("photos", [])]
-    if not photo_urls:
+    raw_photos = inp.get("photos") or []
+    photo_slot_urls: list[list[str]] = []
+    for item in raw_photos:
+        if isinstance(item, list):
+            urls = [str(u).strip() for u in item if str(u).strip()]
+            photo_slot_urls.append(urls)
+        elif isinstance(item, str) and item.strip():
+            photo_slot_urls.append([item.strip()])
+        else:
+            photo_slot_urls.append([])
+    if not photo_slot_urls:
         raise ValueError("input.photos must contain at least 1 photo URL")
 
     output_keys = inp.get("output_keys") or {}
     output_put_urls = inp.get("output_put_urls") or {}
     trial = inp.get("template_slug") == "benchmark-solo"
     if trial and (inp.get("quality") != "480p" or inp.get("produce_both_masters") is not False
-                  or inp.get("upscale_path") or not inp.get("face_map") or len(photo_urls) != 1
+                  or inp.get("upscale_path") or not inp.get("face_map") or len(photo_slot_urls) != 1
                   or inp.get("duration") != "8s"):
         raise ValueError("Invalid 480p benchmark contract")
     required = ("preview_480", "poster") if trial else ("preview_720", "clean_1080", "poster")
@@ -268,11 +312,11 @@ def handle_job(
             raise ValueError("Missing output key or PUT URL")
         if len({mapping[k] for k in required}) != len(required):
             raise ValueError("Duplicate output targets")
-    if len(mask_urls) != len(photo_urls) or any(not u.strip() for u in photo_urls + mask_urls):
+    if len(mask_urls) != len(photo_slot_urls) or any(not urls for urls in photo_slot_urls) or any(not u.strip() for u in mask_urls):
         raise ValueError("Missing photo or mask")
     defaults = inp.get("swap_defaults") or {}
 
-    actor_count = len(photo_urls)
+    actor_count = len(photo_slot_urls)
     mode = str(defaults.get("mode") or ("mask_crop" if actor_count == 1 else "mask_first"))
     variant = str(defaults.get("variant") or "hyperswap_1c_256")
     pixel_boost = str(defaults.get("pixel_boost") or "512x512")
@@ -300,17 +344,32 @@ def handle_job(
             _check_frames(mask, meta["frame_count"])
 
         photo_slots: list[list[str]] = []
-        for i, purl in enumerate(photo_urls):
-            pfile = _download_url(purl, photos_dir / f"actor_{i + 1}.jpg")
-            photo_slots.append([str(pfile)])
+        for i, urls in enumerate(photo_slot_urls):
+            slot_files: list[str] = []
+            for j, purl in enumerate(urls):
+                suffix = f"actor_{i + 1}.jpg" if j == 0 else f"actor_{i + 1}_{j + 1}.jpg"
+                pfile = _download_url(purl, photos_dir / suffix)
+                slot_files.append(str(pfile))
+            photo_slots.append(slot_files)
 
         swapped_raw = out_dir / "swapped_720_raw.mp4"
         swapped_720 = out_dir / "preview_720.mp4"
         clean_1080 = out_dir / "clean_1080.mp4"
         poster_jpg = out_dir / "poster.jpg"
 
-        runner = swap_runner or _default_swap_runner
-        runner(template_video, photo_slots, meta_path, swapped_raw, mode, variant, pixel_boost)
+        if swap_runner is not None:
+            swap_runner(template_video, photo_slots, meta_path, swapped_raw, mode, variant, pixel_boost)
+        else:
+            _default_swap_runner(
+                template_video,
+                photo_slots,
+                meta_path,
+                swapped_raw,
+                mode,
+                variant,
+                pixel_boost,
+                defaults=defaults,
+            )
 
         if audio_url:
             audio_file = _download_url(str(audio_url), tpl_dir / "audio.mp4")

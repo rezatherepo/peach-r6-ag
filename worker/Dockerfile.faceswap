@@ -1,6 +1,6 @@
-# Peach Studio — Runpod Serverless Face-Swap Worker (FaceFusion 3.7.1 + Path E).
+# Peach Studio — Runpod Serverless Face-Swap Worker v2 (FaceFusion 3.7.1 + live_portrait + Path E).
 # Build from repo root (Gate 5):
-#   docker build --platform linux/amd64 -f worker/Dockerfile.faceswap -t <DOCKERHUB_USER>/peach-faceswap:3.7.1 .
+#   docker build --platform linux/amd64 -f worker/Dockerfile.faceswap -t <DOCKERHUB_USER>/peach-faceswap:3.7.1-v2 .
 FROM runpod/base:0.6.2-cuda12.4.1
 
 ENV FACEFUSION_DIR=/opt/facefusion \
@@ -87,7 +87,9 @@ from facefusion import core
 required = {
     "2dfan4", "arcface_w600k_r50", "bisenet_resnet_34", "fairface",
     "fan_68_5", "real_esrgan_x2", "yoloface_8n", "nsfw_1", "nsfw_2",
-    "nsfw_3", "xseg_2", "hyperswap_1c_256", "gfpgan_1.4",
+    "nsfw_3", "xseg_2", "hyperswap_1b_256", "hyperswap_1c_256", "gfpgan_1.4",
+    "live_portrait_feature_extractor", "live_portrait_motion_extractor",
+    "live_portrait_generator",
 }
 
 def selected_download(download):
@@ -109,6 +111,15 @@ from insightface.utils.storage import ensure_available
 
 ff = Path("/opt/facefusion/.assets/models")
 assert (ff / "gfpgan_1.4.onnx").is_file(), "Missing face enhancer"
+for v2_model in (
+    "hyperswap_1b_256",
+    "live_portrait_feature_extractor",
+    "live_portrait_motion_extractor",
+    "live_portrait_generator",
+):
+    v2_path = ff / f"{v2_model}.onnx"
+    if not v2_path.is_file() or v2_path.stat().st_size < 100_000:
+        raise RuntimeError(f"Missing or invalid v2 model: {v2_path}")
 buffalo = Path(ensure_available("models", "buffalo_l"))
 for root, expected in [(ff, {
     "2dfan4": 97904803, "arcface_w600k_r50": 174388474,
