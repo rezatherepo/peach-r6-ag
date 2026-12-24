@@ -145,7 +145,7 @@ describe('Prompt Director & Freeform / Photo Still live pipeline', () => {
     process.env.RUNPOD_ENDPOINT_ID = 'ep-live-test'
     process.env.PEACH_ENABLE_FREEFORM_LIVE = 'true'
 
-    const refKey = `u/${userId}/ref/demo.mp4`
+    const refKey = `uploads/${userId}/${randomUUID()}/ref.mp4`
     const created = await createRenderJob({
       executor,
       userId,

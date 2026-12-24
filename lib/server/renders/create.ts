@@ -251,7 +251,11 @@ export async function createRenderJob(params: {
     }
     if (input.referenceVideoKey) {
       const cleanedRefKey = input.referenceVideoKey.trim()
-      if (/[:?#]|\.\./.test(cleanedRefKey) || (cleanedRefKey.startsWith('u/') && !cleanedRefKey.startsWith(`u/${userId}/ref/`))) {
+      if (
+        /[:?#]|\.\./.test(cleanedRefKey) ||
+        (cleanedRefKey.startsWith('u/') && !cleanedRefKey.startsWith(`u/${userId}/ref/`)) ||
+        (cleanedRefKey.startsWith('uploads/') && !cleanedRefKey.startsWith(`uploads/${userId}/`))
+      ) {
         throw new RenderApiError(403, 'FORBIDDEN_REF_VIDEO', 'Reference video does not belong to your upload session.')
       }
     }

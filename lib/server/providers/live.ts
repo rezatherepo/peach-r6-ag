@@ -117,7 +117,7 @@ async function keep(config: LiveConfig, source: string, render: string, key: str
 function validateScopedAssetKey(renderId: string, key: string, allowUploads: boolean): 'renders' | 'uploads' {
   if (/[:?#]|\.\./.test(key)) throw Error('Unexpected reference asset')
   if (key.startsWith('renders/' + renderId + '/')) return 'renders'
-  if (allowUploads && key.startsWith('u/')) return 'uploads'
+  if (allowUploads && (key.startsWith('u/') || key.startsWith('uploads/'))) return 'uploads'
   throw Error('Unexpected reference asset')
 }
 
