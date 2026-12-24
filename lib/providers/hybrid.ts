@@ -25,6 +25,12 @@ export const candidates = [
   candidate('spicyapi', 'z-image-turbo-lora', 'value', 'still'),
   candidate('wiro', 'seedance-uncensored', 'premium'),
   candidate('runpod', 'wan22_remix_v3_scene_video', 'value'),
+  candidate('spicyapi', 'bytedance/seedance-2.5-spicy/image-to-video', 'premium'),
+  candidate('spicyapi', 'bytedance/seedance-2.0-spicy/image-to-video', 'quality'),
+  candidate('spicyapi', 'bytedance/seedance-2.0-fast-spicy/image-to-video', 'value'),
+  candidate('spicyapi', 'alibaba/wan-3.0/image-to-video', 'quality'),
+  candidate('spicyapi', 'alibaba/wan-3.0/reference-to-video', 'quality'),
+  candidate('spicyapi', 'bytedance/seedream-5.5/edit', 'quality', 'still'),
 ]
 
 export type Transport = (endpoint: Endpoint, request: HostedRequest, key: string) => Promise<HostedResult>

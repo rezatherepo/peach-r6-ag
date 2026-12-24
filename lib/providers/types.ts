@@ -179,6 +179,13 @@ export type HostedRequest = {
   seconds: number
   loras: string[]
   assetKey: string
+  prompt?: string
+  quality?: ProviderQuality
+  aspectRatio?: '9:16' | '16:9' | '1:1' | 'adaptive'
+  lastAssetKey?: string
+  referenceVideoKey?: string
+  generateAudio?: boolean
+  loraUrls?: Array<{ url: string; scale: number }>
 }
 export type HostedResult =
   | { status: 'success'; rawAsset: string; costUsd: number | undefined }

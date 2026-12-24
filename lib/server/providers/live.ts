@@ -12,7 +12,27 @@ import type { R2Storage } from '@/lib/storage/r2'
 
 export const SPICY_STILL = 'alibaba/z-image-turbo-lora/text-to-image'
 export const SPICY_VIDEO = 'alibaba/wan-2.2-lora/image-to-video'
+export const SPICY_WAN3_VIDEO = 'alibaba/wan-3.0/image-to-video'
+export const SPICY_WAN3_REF_VIDEO = 'alibaba/wan-3.0/reference-to-video'
+export const SPICY_SEEDANCE25_SPICY = 'bytedance/seedance-2.5-spicy/image-to-video'
+export const SPICY_SEEDANCE20_SPICY = 'bytedance/seedance-2.0-spicy/image-to-video'
+export const SPICY_SEEDANCE20_FAST_SPICY = 'bytedance/seedance-2.0-fast-spicy/image-to-video'
+export const SPICY_SEEDREAM55_EDIT = 'bytedance/seedream-5.5/edit'
 export const SOGNI_VIDEO = 'wan3.0-spicy-video'
+
+export const SPICY_SUPPORTED_VIDEO_MODELS = new Set([
+  SPICY_VIDEO,
+  SPICY_WAN3_VIDEO,
+  SPICY_WAN3_REF_VIDEO,
+  SPICY_SEEDANCE25_SPICY,
+  SPICY_SEEDANCE20_SPICY,
+  SPICY_SEEDANCE20_FAST_SPICY,
+])
+
+export const SPICY_SUPPORTED_STILL_MODELS = new Set([
+  SPICY_STILL,
+  SPICY_SEEDREAM55_EDIT,
+])
 export const BENCHMARK_PORTRAIT_PROMPT = 'Vertical tight head-and-shoulders close-up portrait of a fictional 32-year-old adult woman in a buttoned blue winter coat and scarf, looking directly toward the camera in a bright library. Fully clothed, framed closely with the coat collar and scarf at the bottom edge. Soft natural daylight, photorealistic.'
 export const BENCHMARK_MOTION_PROMPT = 'Keep the same fictional 32-year-old adult woman in the same tight head-and-shoulders framing, fully clothed in the buttoned blue winter coat and scarf with the collar and scarf at the bottom edge. She blinks and gives a small gentle smile while facing the camera. Still camera, slow natural head motion, continuous natural motion.'
 const portrait = BENCHMARK_PORTRAIT_PROMPT
@@ -94,7 +114,19 @@ async function keep(config: LiveConfig, source: string, render: string, key: str
   return object
 }
 
-export function spicy(config: LiveConfig, apiKey: string): Transport {
+function validateScopedAssetKey(renderId: string, key: string, allowUploads: boolean): 'renders' | 'uploads' {
+  if (/[:?#]|\.\./.test(key)) throw Error('Unexpected reference asset')
+  if (key.startsWith('renders/' + renderId + '/')) return 'renders'
+  if (allowUploads && key.startsWith('u/')) return 'uploads'
+  throw Error('Unexpected reference asset')
+}
+
+export type SpicyTransportOptions = {
+  benchmarkOnly?: boolean
+}
+
+export function spicy(config: LiveConfig, apiKey: string, options?: SpicyTransportOptions): Transport {
+  const benchmarkOnly = options?.benchmarkOnly !== false
   async function call(path: string, payload?: unknown, key?: string) {
     const fetchFn = config.fetch ?? fetch
     const baseMs = config.retryBaseMs ?? defaultRetryBaseMs()
@@ -144,13 +176,111 @@ export function spicy(config: LiveConfig, apiKey: string): Transport {
   }
   return async (endpoint, request, key) => {
     const video = request.task === 'video'
-    if (video && (!request.assetKey.startsWith('renders/' + request.renderId + '/raw/') ||
-      /[:?#]|\.\./.test(request.assetKey))) throw Error('Unexpected reference asset')
-    if (!apiKey || !config.hosts.length || endpoint.model !== (video ? SPICY_VIDEO : SPICY_STILL) ||
-      (video && ![5, 8].includes(request.seconds)) || request.loras.length) throw Error('Invalid benchmark configuration')
-    const input = video ? { prompt: motion, resolution: '480p', duration_seconds: request.seconds,
-      image_url: (await config.storage.createPresignedGetUrl({ bucket: 'renders', key: request.assetKey, expiresIn: 1200 })).url }
-      : { prompt: portrait, aspect_ratio: '9:16' }
+    if (benchmarkOnly) {
+      if (video && (!request.assetKey.startsWith('renders/' + request.renderId + '/raw/') ||
+        /[:?#]|\.\./.test(request.assetKey))) throw Error('Unexpected reference asset')
+      if (!apiKey || !config.hosts.length || endpoint.model !== (video ? SPICY_VIDEO : SPICY_STILL) ||
+        (video && ![5, 8].includes(request.seconds)) || request.loras.length) throw Error('Invalid benchmark configuration')
+    } else {
+      if (!apiKey || !config.hosts.length) throw Error('Invalid provider configuration')
+      const allowedSet = video ? SPICY_SUPPORTED_VIDEO_MODELS : SPICY_SUPPORTED_STILL_MODELS
+      if (!allowedSet.has(endpoint.model)) throw Error(`Unsupported SpicyAPI model: ${endpoint.model}`)
+      if (video && (request.seconds < 2 || request.seconds > 30)) {
+        throw Error('Video duration must be between 2 and 30 seconds')
+      }
+    }
+
+    const presignAsset = async (assetKey: string) => {
+      const bucket = validateScopedAssetKey(request.renderId, assetKey, !benchmarkOnly)
+      return (await config.storage.createPresignedGetUrl({ bucket, key: assetKey, expiresIn: 1200 })).url
+    }
+
+    let input: Record<string, unknown>
+    if (benchmarkOnly) {
+      input = video
+        ? {
+            prompt: motion,
+            resolution: '480p',
+            duration_seconds: request.seconds,
+            image_url: await presignAsset(request.assetKey),
+          }
+        : { prompt: portrait, aspect_ratio: '9:16' }
+    } else if (!video) {
+      const promptText = request.prompt?.trim() || portrait
+      if (endpoint.model === SPICY_SEEDREAM55_EDIT) {
+        const imageUrl = request.assetKey.trim() ? await presignAsset(request.assetKey) : undefined
+        input = {
+          prompt: promptText,
+          aspect_ratio: request.aspectRatio ?? '9:16',
+          ...(imageUrl ? { image_urls: [imageUrl] } : {}),
+        }
+      } else {
+        input = { prompt: promptText, aspect_ratio: request.aspectRatio ?? '9:16' }
+      }
+    } else {
+      const promptText = request.prompt?.trim() || motion
+      const resTier = request.quality ?? '720p'
+      const audioOn = request.generateAudio ?? false
+
+      if (endpoint.model === SPICY_WAN3_REF_VIDEO) {
+        const refImg = request.assetKey.trim() ? await presignAsset(request.assetKey) : undefined
+        const refVid = request.referenceVideoKey?.trim() ? await presignAsset(request.referenceVideoKey) : undefined
+        if (!refImg && !refVid) throw Error('Wan 3.0 reference-to-video requires a reference image or video')
+        input = {
+          prompt: promptText,
+          resolution: resTier,
+          duration_seconds: Math.max(2, Math.min(30, Math.round(request.seconds))),
+          aspect_ratio: request.aspectRatio ?? '9:16',
+          generate_audio: audioOn,
+          enable_prompt_expansion: false,
+          ...(refImg ? { reference_image_urls: [refImg] } : {}),
+          ...(refVid ? { reference_video_urls: [refVid] } : {}),
+        }
+      } else if (endpoint.model === SPICY_WAN3_VIDEO) {
+        if (!request.assetKey.trim()) throw Error('Wan 3.0 image-to-video requires assetKey')
+        const lastImg = request.lastAssetKey?.trim() ? await presignAsset(request.lastAssetKey) : undefined
+        input = {
+          prompt: promptText,
+          resolution: resTier,
+          duration_seconds: Math.max(2, Math.min(30, Math.round(request.seconds))),
+          aspect_ratio: request.aspectRatio ?? '9:16',
+          generate_audio: audioOn,
+          enable_prompt_expansion: false,
+          image_url: await presignAsset(request.assetKey),
+          ...(lastImg ? { last_image_url: lastImg } : {}),
+        }
+      } else if (
+        endpoint.model === SPICY_SEEDANCE25_SPICY ||
+        endpoint.model === SPICY_SEEDANCE20_SPICY ||
+        endpoint.model === SPICY_SEEDANCE20_FAST_SPICY
+      ) {
+        if (!request.assetKey.trim()) throw Error(`${endpoint.model} requires opening image assetKey`)
+        const lastImg = request.lastAssetKey?.trim() ? await presignAsset(request.lastAssetKey) : undefined
+        input = {
+          prompt: promptText,
+          resolution: resTier,
+          duration_seconds: Math.max(4, Math.min(30, Math.round(request.seconds))),
+          generate_audio: audioOn,
+          image_url: await presignAsset(request.assetKey),
+          ...(lastImg ? { last_image_url: lastImg } : {}),
+        }
+      } else {
+        // alibaba/wan-2.2-lora/image-to-video (5 or 8s, 480p or 720p, optional Mode B LoRAs)
+        const wanRes = resTier === '1080p' ? '720p' : resTier
+        const loraEntries =
+          request.loraUrls?.length
+            ? request.loraUrls.slice(0, 3).map(l => ({ url: l.url, strength: Math.max(0, Math.min(4, l.scale)) }))
+            : request.loras.slice(0, 3).map(url => ({ url, strength: 1 }))
+        input = {
+          prompt: promptText,
+          resolution: wanRes,
+          duration_seconds: request.seconds <= 5 ? 5 : 8,
+          image_url: await presignAsset(request.assetKey),
+          ...(loraEntries.length ? { loras: loraEntries } : {}),
+        }
+      }
+    }
+
     const body = { model: endpoint.model, input }
     const raw = await call('quote', body)
     const quote = quoteSchema.parse(raw)

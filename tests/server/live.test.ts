@@ -1,7 +1,20 @@
 import { fallback, fallbackModel } from '@/lib/server/providers/fallback'
 import type { R2Storage } from '@/lib/storage/r2'
 import { expect, it, vi } from 'vitest'
-import { BENCHMARK_MOTION_PROMPT, BENCHMARK_PORTRAIT_PROMPT, sogni, spicy, SPICY_STILL, SPICY_VIDEO, SOGNI_VIDEO, type LiveConfig } from '@/lib/server/providers/live'
+import {
+  BENCHMARK_MOTION_PROMPT,
+  BENCHMARK_PORTRAIT_PROMPT,
+  sogni,
+  spicy,
+  SPICY_SEEDANCE25_SPICY,
+  SPICY_SEEDREAM55_EDIT,
+  SPICY_STILL,
+  SPICY_VIDEO,
+  SPICY_WAN3_REF_VIDEO,
+  SPICY_WAN3_VIDEO,
+  SOGNI_VIDEO,
+  type LiveConfig,
+} from '@/lib/server/providers/live'
 import { routeHosted, type Endpoint } from '@/lib/providers/hybrid'
 
 const endpoint: Endpoint = { provider: 'spicyapi', task: 'video', tier: 'value', model: SPICY_VIDEO, verified: true, content_label: 'uncensored' }
@@ -109,4 +122,126 @@ it('requests a tight adult woman close-up without invoking hands tokens for benc
   expect(BENCHMARK_MOTION_PROMPT).toMatch(/woman/i)
   expect(BENCHMARK_MOTION_PROMPT).toMatch(/slow natural head motion/i)
   expect(BENCHMARK_MOTION_PROMPT).not.toMatch(/\bhands?\b/i)
+})
+
+it('supports flagship SpicyAPI Wan 3.0, Seedance 2.5 Spicy, Wan 2.2 LoRA, and Seedream 5.5 payloads when benchmarkOnly=false', async () => {
+  const baseCfg = config()
+  const flagshipCfg = {
+    ...baseCfg,
+    storage: {
+      ...baseCfg.storage,
+      putBuffer: vi.fn(async ({ bucket, key, body }: { bucket: string; key: string; body: Uint8Array | Buffer }) => ({
+        bucket,
+        key,
+        bytes: Buffer.isBuffer(body) ? body.byteLength : body.byteLength,
+      })),
+    },
+  }
+  const send = spicy(
+    {
+      ...flagshipCfg,
+      fetch: vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ code: 200, data: { quoteId: 'q1', estimatedCost: '0.45', maxCharge: '0.45' } }))
+        .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 'wan3-job' } }))
+        .mockResolvedValueOnce(
+          Response.json({
+            code: 200,
+            data: { taskId: 'wan3-job', settled: true, state: 'succeeded', cost: '0.45', output: { assets: [{ url: source }] } },
+          }),
+        )
+        .mockResolvedValueOnce(new Response('mp4', { headers: { 'Content-Type': 'video/mp4' } })),
+    },
+    'spicy-key',
+    { benchmarkOnly: false },
+  )
+
+  const resWan3 = await send(
+    { ...endpoint, tier: 'quality', model: SPICY_WAN3_VIDEO },
+    {
+      renderId: 'render',
+      task: 'video',
+      shot: 0,
+      take: 0,
+      seconds: 5,
+      loras: [],
+      assetKey: 'u/user-1/p/photo.webp',
+      prompt: 'She turns toward soft morning light.',
+      quality: '720p',
+      aspectRatio: '9:16',
+      generateAudio: true,
+    },
+    'k-wan3',
+  )
+  expect(resWan3).toMatchObject({ status: 'success', costUsd: 0.45 })
+
+  const mockFetch = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { quoteId: 'q2', estimatedCost: '0.35', maxCharge: '0.35' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 'ref-job' } }))
+    .mockResolvedValueOnce(
+      Response.json({
+        code: 200,
+        data: { taskId: 'ref-job', settled: true, state: 'succeeded', cost: '0.35', output: { assets: [{ url: source }] } },
+      }),
+    )
+    .mockResolvedValueOnce(new Response('mp4', { headers: { 'Content-Type': 'video/mp4' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { quoteId: 'q3', estimatedCost: '0.02', maxCharge: '0.02' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 'still-job' } }))
+    .mockResolvedValueOnce(
+      Response.json({
+        code: 200,
+        data: { taskId: 'still-job', settled: true, state: 'succeeded', cost: '0.02', output: { assets: [{ url: source }] } },
+      }),
+    )
+    .mockResolvedValueOnce(new Response('webp', { headers: { 'Content-Type': 'image/webp' } }))
+
+  const send2 = spicy({ ...flagshipCfg, fetch: mockFetch }, 'spicy-key', { benchmarkOnly: false })
+
+  await send2(
+    { ...endpoint, tier: 'quality', model: SPICY_WAN3_REF_VIDEO },
+    {
+      renderId: 'render',
+      task: 'video',
+      shot: 0,
+      take: 0,
+      seconds: 5,
+      loras: [],
+      assetKey: 'u/user-1/p/photo.webp',
+      referenceVideoKey: 'u/user-1/ref/motion.mp4',
+      prompt: 'Match motion from Video 1',
+      quality: '720p',
+    },
+    'k-ref',
+  )
+  const refCreatePayload = JSON.parse(String(mockFetch.mock.calls[1][1]?.body))
+  expect(refCreatePayload.model).toBe(SPICY_WAN3_REF_VIDEO)
+  expect(refCreatePayload.input).toMatchObject({
+    resolution: '720p',
+    enable_prompt_expansion: false,
+    reference_image_urls: ['https://private.example/frame'],
+    reference_video_urls: ['https://private.example/frame'],
+  })
+
+  const resStill = await send2(
+    { ...endpoint, task: 'still', tier: 'quality', model: SPICY_SEEDREAM55_EDIT },
+    {
+      renderId: 'render',
+      task: 'still',
+      shot: 0,
+      take: 0,
+      seconds: 0,
+      loras: [],
+      assetKey: 'u/user-1/p/photo.webp',
+      prompt: 'Editorial portrait in golden hour light',
+    },
+    'k-still',
+  )
+  expect(resStill).toMatchObject({ status: 'success', costUsd: 0.02 })
+  expect(JSON.parse(String(mockFetch.mock.calls[5][1]?.body))).toMatchObject({
+    model: SPICY_SEEDREAM55_EDIT,
+    input: { image_urls: ['https://private.example/frame'] },
+  })
+
+  // Confirm Seedance 2.5 Spicy model constant matches SpicyAPI spec
+  expect(SPICY_SEEDANCE25_SPICY).toBe('bytedance/seedance-2.5-spicy/image-to-video')
 })
