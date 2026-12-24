@@ -5,14 +5,14 @@
       "templateSlug": "beta-explicit-solo",
       "cast": "Solo",
       "actorCount": 1,
-      "availableDurations": ["5s"],
+      "availableDurations": ["5s", "8s"],
       "defaultDuration": "5s"
     },
     "somewhere-together": {
       "templateSlug": "beta-duo",
       "cast": "Duo",
       "actorCount": 2,
-      "availableDurations": ["5s"],
+      "availableDurations": ["5s", "8s"],
       "defaultDuration": "5s"
     },
     "holiday-at-home": {

@@ -112,22 +112,32 @@ async function main() {
   const dirArg = args.find((a, i) => !a.startsWith('--') && i !== outIdx + 1)
   const rootDir = dirArg ? path.resolve(dirArg) : path.join(REPO_ROOT, 'templates', 'beta')
 
-  const items = discoverContractFiles(rootDir)
+  let items = discoverContractFiles(rootDir)
   if (items.length === 0) {
     console.error(`No contract files found under ${rootDir}`)
     process.exit(2)
   }
 
+  const skipUnapproved = args.includes('--skip-unapproved')
   // Validate the entire batch before the first network operation.
   if (!args.includes('--allow-unapproved')) {
     const dirs = new Set(items.map(it => path.join(rootDir, it.slug, it.duration)))
+    const skippedDirs = new Set()
     for (const dir of dirs) {
       const file = path.join(dir, 'metadata.json')
       const approval = JSON.parse(fs.readFileSync(file, 'utf8')).acceptance
       if (approval?.status !== 'pass' && !(approval?.status === 'pass_with_waiver' &&
           typeof approval.waiver === 'string' && approval.waiver.trim())) {
-        throw new Error(`Unapproved template: ${file}. Explicit override: --allow-unapproved`)
+        if (skipUnapproved) {
+          console.log(`[SKIP unapproved] ${dir} (${approval?.status ?? 'missing'})`)
+          skippedDirs.add(dir)
+        } else {
+          throw new Error(`Unapproved template: ${file}. Explicit override: --allow-unapproved or --skip-unapproved`)
+        }
       }
+    }
+    if (skippedDirs.size > 0) {
+      items = items.filter(it => !skippedDirs.has(path.join(rootDir, it.slug, it.duration)))
     }
   }
 
