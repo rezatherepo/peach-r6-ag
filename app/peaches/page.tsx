@@ -50,9 +50,10 @@ function formatCountdown(targetMs: number): string {
 export default function PeachesPage() {
   const u = useUser()
   const isSupabase = u.mode === 'supabase'
+  const isFreeSupabase = isSupabase && u.planTier === 'free'
   const simulatedCheckoutAllowed = isSimulatedCheckoutAllowed(u.mode)
 
-  const allowance = u.plan === 'Starter' ? 1200 : u.plan === 'Studio' ? 6000 : 12000
+  const allowance = isFreeSupabase ? 0 : u.plan === 'Starter' ? 1200 : u.plan === 'Studio' ? 6000 : 12000
   const monthStart = new Date()
   monthStart.setDate(1)
   monthStart.setHours(0, 0, 0, 0)
@@ -84,8 +85,10 @@ export default function PeachesPage() {
 
   useEffect(() => {
     if (!isSupabase) {
-      setFlashClaimed(localStorage.getItem(`peach-flash-claimed-${u.email}`) === 'yes')
-      return
+      const id = window.setTimeout(() => {
+        setFlashClaimed(localStorage.getItem(`peach-flash-claimed-${u.email}`) === 'yes')
+      }, 0)
+      return () => window.clearTimeout(id)
     }
     if (!u.signedIn) return
     let active = true
@@ -306,6 +309,7 @@ export default function PeachesPage() {
               )}
             </div>
             <button
+              type="button"
               disabled={flashClaimed || flashClaiming || !u.signedIn || (isSupabase && !flashActive)}
               onClick={() => void claimFlash()}
               className="min-h-11 shrink-0 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
@@ -323,39 +327,58 @@ export default function PeachesPage() {
               {u.peaches.toLocaleString()}
             </p>
             <span className="mt-4 inline-flex rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground">
-              {u.plan} plan
+              {isFreeSupabase ? 'Free plan' : `${u.plan} plan`}
             </span>
             <p className="mt-3 text-sm text-muted-foreground">
-              {cancelled ? 'Ends 20 Jan 2027' : 'Renews 20 Jan 2027'} · $
-              {plans.find(p => p.name === u.plan)?.price.toFixed(2)}/mo
+              {isFreeSupabase
+                ? 'No paid subscription · Free tier includes 1 preview trial'
+                : isSupabase
+                  ? `${
+                      u.planExpiresAt
+                        ? `${u.planStatus === 'canceled' ? 'Ends' : 'Renews'} ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(u.planExpiresAt))}`
+                        : 'Active plan tier'
+                    } · $${plans.find(p => p.name === u.plan)?.price.toFixed(2)}/mo`
+                  : `${cancelled ? 'Ends 20 Jan 2027' : 'Renews 20 Jan 2027'} · $${plans.find(p => p.name === u.plan)?.price.toFixed(2)}/mo`}
             </p>
           </div>
           <div>
             <div className="flex justify-between text-sm tabular-nums">
-              <span>Monthly plan allowance</span>
+              <span>{isFreeSupabase ? 'Free tier allowance' : 'Monthly plan allowance'}</span>
               <span>
-                {allowanceRemaining.toLocaleString()} of {allowance.toLocaleString()} left
+                {isFreeSupabase
+                  ? u.freeTrialUsed
+                    ? 'Free preview used'
+                    : '1 free preview left'
+                  : `${allowanceRemaining.toLocaleString()} of ${allowance.toLocaleString()} left`}
               </span>
             </div>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
               <div
                 className="h-full rounded-full bg-primary transition-[width] duration-300"
-                style={{ width: `${allowance ? Math.min(100, (allowanceRemaining / allowance) * 100) : 0}%` }}
+                style={{
+                  width: isFreeSupabase
+                    ? `${u.freeTrialUsed ? 0 : 100}%`
+                    : `${allowance ? Math.min(100, (allowanceRemaining / allowance) * 100) : 0}%`,
+                }}
               />
             </div>
             <div className="mt-5 flex gap-3">
               <button
+                type="button"
                 onClick={() => document.getElementById('plans')?.scrollIntoView({ behavior: 'smooth' })}
                 className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted"
               >
-                Manage plan
+                {isFreeSupabase ? 'Explore plans' : 'Manage plan'}
               </button>
-              <button
-                onClick={() => setCancel(true)}
-                className="inline-flex min-h-11 items-center rounded-full border border-border px-4 py-2.5 text-sm hover:bg-muted"
-              >
-                {cancelled ? 'Renewal cancelled' : 'Cancel renewal'}
-              </button>
+              {!isSupabase && (
+                <button
+                  type="button"
+                  onClick={() => setCancel(true)}
+                  className="inline-flex min-h-11 items-center rounded-full border border-border px-4 py-2.5 text-sm hover:bg-muted"
+                >
+                  {cancelled ? 'Renewal cancelled' : 'Cancel renewal'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -367,6 +390,7 @@ export default function PeachesPage() {
               <p className="mt-1 text-sm text-muted-foreground">Every plan includes private, personal renders.</p>
             </div>
             <button
+              type="button"
               aria-pressed={annual}
               onClick={() => setAnnual(!annual)}
               className="rounded-full border border-border p-1 text-xs"
@@ -380,41 +404,44 @@ export default function PeachesPage() {
             </button>
           </div>
           <div className="mt-5 grid gap-4 md:grid-cols-3">
-            {plans.map(p => (
-              <article key={p.sku} className="rounded-2xl border border-border bg-card p-5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold">{p.name}</h3>
-                  {u.plan === p.name && <span className="rounded-full bg-muted px-2.5 py-1 text-xs">Current plan</span>}
-                </div>
-                <p className="mt-4 text-3xl font-semibold tabular-nums">
-                  ${(p.price * (annual ? 9.6 : 1)).toFixed(2)}
-                  <span className="text-sm font-normal text-muted-foreground">/{annual ? 'year' : 'mo'}</span>
-                </p>
-                {annual && <p className="text-xs text-muted-foreground tabular-nums">${(p.price * 0.8).toFixed(2)}/mo, billed yearly</p>}
-                <p className="mt-3 flex items-center gap-2 text-sm">
-                  <PeachIcon />
-                  {p.peaches} Peaches / month
-                </p>
-                <ul className="my-5 flex min-h-20 flex-col gap-2 text-sm text-muted-foreground">
-                  {p.features.map(f => (
-                    <li key={f}>✓ {f}</li>
-                  ))}
-                </ul>
-                <button
-                  disabled={u.plan === p.name}
-                  onClick={() => {
-                    track('upgrade_clicked', { plan: p.name })
-                    setLiveOrder(null)
-                    setCheckoutError('')
-                    setCheckout({ sku: p.sku, item: p.name, price: p.price * (annual ? 9.6 : 1), isPlan: true })
-                    setCopied(false)
-                  }}
-                  className="min-h-11 w-full rounded-full border border-border py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-                >
-                  {u.plan === p.name ? 'Current plan' : `Switch to ${p.name}`}
-                </button>
-              </article>
-            ))}
+            {plans.map(p => {
+              const isCurrentPlan = isSupabase ? u.planTier === p.sku : u.plan === p.name
+              return (
+                <article key={p.sku} className="rounded-2xl border border-border bg-card p-5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg font-semibold">{p.name}</h3>
+                    {isCurrentPlan && <span className="rounded-full bg-muted px-2.5 py-1 text-xs">Current plan</span>}
+                  </div>
+                  <p className="mt-4 text-3xl font-semibold tabular-nums">
+                    ${(p.price * (annual ? 9.6 : 1)).toFixed(2)}
+                    <span className="text-sm font-normal text-muted-foreground">/{annual ? 'year' : 'mo'}</span>
+                  </p>
+                  {annual && <p className="text-xs text-muted-foreground tabular-nums">${(p.price * 0.8).toFixed(2)}/mo, billed yearly</p>}
+                  <p className="mt-3 flex items-center gap-2 text-sm">
+                    <PeachIcon />
+                    {p.peaches} Peaches / month
+                  </p>
+                  <ul className="my-5 flex min-h-20 flex-col gap-2 text-sm text-muted-foreground">
+                    {p.features.map(f => (
+                      <li key={f}>✓ {f}</li>
+                    ))}
+                  </ul>
+                  <button
+                    disabled={isCurrentPlan}
+                    onClick={() => {
+                      track('upgrade_clicked', { plan: p.name })
+                      setLiveOrder(null)
+                      setCheckoutError('')
+                      setCheckout({ sku: p.sku, item: p.name, price: p.price * (annual ? 9.6 : 1), isPlan: true })
+                      setCopied(false)
+                    }}
+                    className="min-h-11 w-full rounded-full border border-border py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                  >
+                    {isCurrentPlan ? 'Current plan' : `Switch to ${p.name}`}
+                  </button>
+                </article>
+              )
+            })}
           </div>
         </div>
 
@@ -721,14 +748,15 @@ export default function PeachesPage() {
 
       {cancel && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
-          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="cancel-renewal-title" className="w-full max-w-sm rounded-2xl bg-background p-6">
+          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="cancel-renewal-title" className="w-full max-w-sm overscroll-contain rounded-2xl bg-background p-6">
             <h2 id="cancel-renewal-title" className="text-lg font-semibold">Cancel renewal?</h2>
             <p className="mt-2 text-sm text-muted-foreground">Your plan benefits remain through the current period.</p>
             <div className="mt-5 flex justify-end gap-2">
-              <button onClick={() => setCancel(false)} className="min-h-11 rounded-full border border-border px-4 py-2 text-sm hover:bg-muted">
+              <button type="button" onClick={() => setCancel(false)} className="min-h-11 rounded-full border border-border px-4 py-2 text-sm hover:bg-muted">
                 Keep plan
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setCancelled(true)
                   setCancel(false)

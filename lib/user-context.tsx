@@ -23,6 +23,8 @@ export type ProfilePatchInput = {
 type ExtraUserState = {
   mode: AuthMode
   planTier: DbPlanTier
+  planStatus: string
+  planExpiresAt: string | null
   telegramUserId: number | null
   telegramUsername: string | null
   notificationPrefs: NotificationPrefs
@@ -65,6 +67,8 @@ const emptySupabaseUser: UserState = {
 const defaultExtra = (mode: AuthMode): ExtraUserState => ({
   mode,
   planTier: mode === 'demo' ? 'starter' : 'free',
+  planStatus: 'active',
+  planExpiresAt: null,
   telegramUserId: null,
   telegramUsername: null,
   notificationPrefs: { product: true, email: true, marketing: false },
@@ -109,6 +113,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       setExtra({
         mode: 'supabase',
         planTier: me.planTier,
+        planStatus: me.planStatus,
+        planExpiresAt: me.planExpiresAt,
         telegramUserId: me.telegramUserId,
         telegramUsername: me.telegramUsername,
         notificationPrefs: me.notificationPrefs,
@@ -170,38 +176,59 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       return () => window.removeEventListener('storage', onStorage)
     }
 
+    const supabase = createSupabaseBrowserClient()
     let cancelled = false
-    const timer = window.setTimeout(() => {
-      if (!cancelled) void refreshMe()
+    const timer = window.setTimeout(async () => {
+      if (cancelled) return
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+      if (cancelled) return
+      if (session) {
+        await refreshMe()
+      } else {
+        setUser(emptySupabaseUser)
+        setExtra(defaultExtra('supabase'))
+        setHydrated(true)
+      }
     }, 0)
 
-    const supabase = createSupabaseBrowserClient()
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
-      if (!cancelled) void refreshMe()
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (cancelled) return
+      if (session) {
+        void refreshMe()
+      } else {
+        setUser(emptySupabaseUser)
+        setExtra(defaultExtra('supabase'))
+        setHydrated(true)
+      }
     })
 
     const onAgeConfirmed = () => {
       if (cancelled) return
-      const at = localStorage.getItem('peach-age-confirmed-at') || new Date().toISOString()
-      void fetch('/api/me', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ageConfirmedAt: at,
-          termsVersion: TERMS_VERSION,
-          privacyVersion: PRIVACY_VERSION,
-        }),
-      }).then(res => {
-        if (res.ok && !cancelled) {
-          setExtra(current => ({
-            ...current,
+      void supabase.auth.getSession().then(({ data: { session } }) => {
+        if (cancelled || !session) return
+        const at = localStorage.getItem('peach-age-confirmed-at') || new Date().toISOString()
+        void fetch('/api/me', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             ageConfirmedAt: at,
             termsVersion: TERMS_VERSION,
             privacyVersion: PRIVACY_VERSION,
-          }))
-        }
+          }),
+        }).then(res => {
+          if (res.ok && !cancelled) {
+            setExtra(current => ({
+              ...current,
+              ageConfirmedAt: at,
+              termsVersion: TERMS_VERSION,
+              privacyVersion: PRIVACY_VERSION,
+            }))
+          }
+        })
       })
     }
     window.addEventListener('peach-age-confirmed', onAgeConfirmed)

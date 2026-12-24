@@ -118,16 +118,25 @@ export function PhotosProvider({ children }: { children: React.ReactNode }) {
     if (mode === 'demo' && hydrated) localStorage.setItem(STORAGE_KEY, JSON.stringify(photos))
   }, [mode, photos, hydrated])
 
-  // Supabase mode: load real photos from GET /api/photos on mount & auth change (never localStorage)
+  // Supabase mode: load real photos from GET /api/photos when an active session exists (avoid 401 noise when signed out)
   useEffect(() => {
     if (mode !== 'supabase') return
     let active = true
+    const supabase = createSupabaseBrowserClient()
     const run = async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
       if (!active) return
-      await refreshPhotos()
+      if (session) {
+        await refreshPhotos()
+      } else {
+        setPhotos([])
+        setApiPhotos([])
+        setHydrated(true)
+      }
     }
     void run()
-    const supabase = createSupabaseBrowserClient()
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return
       if (session) {
@@ -135,6 +144,7 @@ export function PhotosProvider({ children }: { children: React.ReactNode }) {
       } else {
         setPhotos([])
         setApiPhotos([])
+        setHydrated(true)
       }
     })
     return () => {
