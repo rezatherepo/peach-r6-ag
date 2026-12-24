@@ -616,27 +616,33 @@ function buildRemainingGaps(params: {
       id: 'GAP-SPICY-FLAGSHIP-LIVE',
       area: 'Live SpicyAPI Flagship & Freeform Generation',
       severity: 'MEDIUM',
-      status: hasSpicy && hasFreeformLive ? 'PARTIAL' : 'OPEN',
-      detail: `SpicyAPI key=${hasSpicy ? 'set' : 'UNSET'}, PEACH_ENABLE_FREEFORM_LIVE=${hasFreeformLive ? 'true' : 'false'}. All 4 initial endpoints + Wan 2.2 Spicy I2V ($0.102) proved live until starter $4.00 credit reached $3.9954 (HTTP 402 on live Freeform Ref-Video $0.225, Head-Swap v2 Mode B $0.25, Topaz interp, and expansion scenes); code + unit/mock suites verified.`,
+      status: hasSpicy && hasFreeformLive ? 'READY' : 'PARTIAL',
+      detail: `SpicyAPI key=${hasSpicy ? 'set' : 'UNSET'}, PEACH_ENABLE_FREEFORM_LIVE=${hasFreeformLive ? 'true' : 'false'}. All SpicyAPI Phase 2 endpoints proved live: Seedance 2.5 ($1.08), Seedance 2.0 Fast ($0.405), Wan 3.0 720p ($0.45), Seedream 5.5 ($0.043), Wan 2.2 Spicy I2V ($0.102), Topaz 48fps ($0.24), Freeform Ref-Video Wan 3.0 ($0.495), and Mode B Head-Swap v2 ($0.30).`,
       action: hasFreeformLive
-        ? 'Top up SpicyAPI credits (~$7-$10), then execute live Freeform Ref-Video, Mode B Head-Swap v2, Topaz 48fps, and expansion-scene generation.'
-        : 'Set PEACH_ENABLE_FREEFORM_LIVE=true and fund SpicyAPI credits for live Freeform & Photo Still execution.',
+        ? 'Copy PEACH_ENABLE_FREEFORM_LIVE=true and calibrated PEACH_QA_LIMITS into production environment secrets before Phase 3 traffic.'
+        : 'Set PEACH_ENABLE_FREEFORM_LIVE=true to unlock Freeform & Photo Still Studio for live traffic.',
     },
     {
       id: 'GAP-MULTI-SLOT-GPU',
-      area: 'Live Duo / Trio Multi-Slot FaceFusion Swap',
+      area: 'Live Duo / Trio Multi-Slot FaceFusion Swap & Catalog',
       severity: 'MEDIUM',
       status: 'PARTIAL',
-      detail: 'Worker v3 (sha256:3d153f75, expression_factor=94 + perimeter tone alignment) live-proved Trio 5s (arcMean=0.7086, exprMean=0.959-0.969, seamMax=0.0047-0.0408, $0.0719), Duo 8s (arcMean=0.7106, seamMax<=0.0327, $0.0864), Solo 8s (arcMean=0.6998, $0.0505), and 2-photo centroiding ($0.0453). beta-trio carries a narrow waiver on historical slot 2 reference pose.',
-      action: 'Re-test Mode B head-swap fallback on extreme Trio poses (>35 deg yaw) once SpicyAPI credits are topped up.',
+      detail: 'Worker v3 (sha256:3d153f75) live-proved Trio 8s ($0.1142, arcMean=0.7143, 579/579 frames pass), Trio good-company 5s ($0.0932, arcMean=0.7246), last-light 5s ($0.0441, arcMean=0.7592), Duo 8s ($0.0864), Solo 8s ($0.0505), 2-photo centroiding ($0.0453), plus Mode B Head-Swap v2 ($0.30). 2 drafted scenes (coffee-for-two, together-always) stay gated as needs_review.',
+      action: 'Optionally re-author coffee-for-two & together-always with tighter upright framing in Phase 3; core 10 active scenes / 13 templates pass.',
     },
     {
       id: 'GAP-8S-TEMPLATES',
-      area: 'Curated 8s Beta Templates & 4s Worker Contract',
+      area: 'Curated 8s Beta Templates & 10-Scene Live Catalog',
       severity: 'MEDIUM',
       status: params.eightSecHazeCount > 0 ? 'PARTIAL' : 'READY',
-      detail: `soft-focus (beta-explicit-solo/8s) and somewhere-together (beta-duo/8s) clean 193f non-haze masters are R2-uploaded, DB-seeded, and live-swapped on RunPod; ${params.eightSecHazeCount} gated fail_haze 8s template (holiday-at-home / beta-trio/8s) remains disabled pending SpicyAPI $0.72 regeneration.`,
-      action: 'Regenerate clean beta-trio/8s via Wan 3.0 ($0.72) after SpicyAPI top-up, run handle_author_job Gate 2 + QA, upload, and seed.',
+      detail:
+        params.eightSecHazeCount === 0
+          ? 'All 3 flagship scenes (soft-focus, somewhere-together, holiday-at-home) run clean non-haze 5s + 8s Wan 3.0 masters live-swapped on RunPod, alongside 7 new Solo/Duo/Trio 5s scenes (10 active scenes / 13 approved templates seeded in R2 + DB).'
+          : `${params.eightSecHazeCount} fail_haze 8s template(s) remain gated while clean masters are live.`,
+      action:
+        params.eightSecHazeCount === 0
+          ? 'Run Phase 3 end-to-end live soak QA (P3-1) across 5s/8s/Solo/Duo/Trio/Freeform flows.'
+          : 'Finish replacing remaining fail_haze 8s masters and re-run Gate 2 authoring.',
     },
     {
       id: 'GAP-LIVE-PAYMENTS',
@@ -686,23 +692,23 @@ function buildVideoQualityRecommendations(): QualityRecommendation[] {
     {
       rank: 1,
       priority: 'P1',
-      title: 'Top up SpicyAPI credits (~$7-$10) and regenerate beta-trio/8s + expansion catalog templates',
-      expectedImpact: 'Unlocks holiday-at-home 8s + 9 new catalog scenes via Wan 3.0 720p / Wan 2.2 Spicy after starter $4.00 balance hit $3.9954.',
-      effort: 'Half-day live generation batch ($7-$10 SpicyAPI spend)',
-      nextStep: 'Top up SPICYAPI_KEY balance, generate beta-trio/8s ($0.72) + expansion scenes, run Gate 2 GPU authoring + QA + seed.',
+      title: 'Run Phase 3 live soak QA & concurrency/refund reliability scorecard (P3-1)',
+      expectedImpact: 'Measures p50/p95 render latency, refund recovery, and signed-in web->worker->R2 E2E reliability across 10 active scenes & Freeform before public traffic.',
+      effort: 'Half-day automated soak run (~$1-$2 budget)',
+      nextStep: 'Extend qa-suite.ts --mode=live-suite and execute controlled concurrency & crash-refund soak tests.',
     },
     {
       rank: 2,
       priority: 'P1',
-      title: 'Run live Freeform Ref-Video, Mode B Head-Swap v2, and Topaz 48fps interpolation smokes',
-      expectedImpact: 'Proves live end-to-end provider billing/media path for >35 deg yaw scenes, Seedance/Wan Ref-Video, and 48fps motion smoothing.',
-      effort: '2-3 hours once SpicyAPI balance is topped up (~$0.60 live test budget)',
-      nextStep: 'Execute 1 Freeform Ref-Video ($0.225), 1 Mode B Head-Swap v2 ($0.25), and 1 Topaz interp clip against staging.',
+      title: 'Configure production secrets, CSP, Redis rate-limiting, & Cloudflare/Supabase dashboards (P3-2)',
+      expectedImpact: 'Enforces distributed auth/render rate limits, CSP headers, RUNPOD_WEBHOOK_SECRET, and private R2 bucket/CORS posture.',
+      effort: 'Half-day infra & dashboard review',
+      nextStep: 'Set prod secrets (PEACH_ENABLE_FREEFORM_LIVE=true, calibrated PEACH_QA_LIMITS, RUNPOD_WEBHOOK_SECRET) and audit Supabase Security Advisor + R2 toggles.',
     },
     {
       rank: 3,
       priority: 'P1',
-      title: 'Verify Stripe/Stars/NOWPayments checkout live before toggling /peaches from demo mode',
+      title: 'Verify Telegram Stars / NOWPayments live checkout before toggling /peaches from demo mode (P3-5)',
       expectedImpact: 'Enables paid Peaches top-ups cleanly with HMAC webhook verification when ready for launch.',
       effort: 'Half-day integration + webhook smoke',
       nextStep: 'Provision payment keys in production secrets and run webhook verification suite.',
@@ -710,7 +716,7 @@ function buildVideoQualityRecommendations(): QualityRecommendation[] {
     {
       rank: 4,
       priority: 'P2',
-      title: 'Migrate explicit GPU execution off RunPod onto explicit-permitted bare metal / NovoServe',
+      title: 'Migrate explicit GPU execution off RunPod onto explicit-permitted bare metal / NovoServe (P3-4)',
       expectedImpact: 'Eliminates commercial AUP/ToS takedown risk for adult renders using the identical ghcr.io/rezatherepo/peach-faceswap image.',
       effort: '1-2 days infrastructure provisioning',
       nextStep: 'Deploy container image + RTX 4090 pool on compliant host and update endpoint env.',
@@ -718,8 +724,8 @@ function buildVideoQualityRecommendations(): QualityRecommendation[] {
     {
       rank: 5,
       priority: 'P2',
-      title: 'Wire automated 18+ KYC verification & obtain commercial InsightFace / replacement licenses',
-      expectedImpact: 'Unlocks self-serve verified-likeness uploads legally before public launch.',
+      title: 'Wire automated 18+ KYC verification & obtain commercial InsightFace / replacement licenses (P3-3 / P3-4)',
+      expectedImpact: 'Unlocks self-serve verified-likeness uploads legally and clears commercial weights before paid launch.',
       effort: 'Vendor procurement + webhook adapter',
       nextStep: 'Integrate Veriff/Persona liveness webhook into createConsentGrant and finalize Buffalo_L commercial licensing.',
     },

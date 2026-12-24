@@ -153,23 +153,22 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect((await invoke('runpod')).status).toBe(401)
   })
 
-  it('serves 5s only for fail_haze 8s scenes and rejects 8s before creating a render or hold', async () => {
+  it('serves 8s on approved trio and rejects unmapped/needs_review scenes before creating a render or hold', async () => {
     route.executor.mockReturnValue(executor)
     route.user = await makeUser(db)
     const p1 = await makeReadyPhoto(db, route.user)
     const p2 = await makeReadyPhoto(db, route.user)
-    const p3 = await makeReadyPhoto(db, route.user)
     await db.query('update public.profiles set free_trial_used = true where id=$1', [route.user])
     await grantPurchase(executor, { userId: route.user, amount: 1000, label: 'pack', providerPaymentId: randomUUID() })
     const soloDetail = await sceneGet(new NextRequest('http://localhost/api/scenes/soft-focus'),
       { params: Promise.resolve({ slug: 'soft-focus' }) })
     expect((await soloDetail.json()).template.availableDurations).toEqual(['5s', '8s'])
-    const detail = await sceneGet(new NextRequest('http://localhost/api/scenes/holiday-at-home'),
+    const trioDetail = await sceneGet(new NextRequest('http://localhost/api/scenes/holiday-at-home'),
       { params: Promise.resolve({ slug: 'holiday-at-home' }) })
-    expect((await detail.json()).template.availableDurations).toEqual(['5s'])
+    expect((await trioDetail.json()).template.availableDurations).toEqual(['5s', '8s'])
     const response = await renderPost(new NextRequest('http://localhost/api/renders', {
-      method: 'POST', body: JSON.stringify({ source: 'scene', sceneSlug: 'holiday-at-home', durationSeconds: 8,
-        quality: '720p', photoIds: [p1, p2, p3], emailMeWhenReady: false, idempotencyKey: randomUUID() }),
+      method: 'POST', body: JSON.stringify({ source: 'scene', sceneSlug: 'coffee-for-two', durationSeconds: 5,
+        quality: '720p', photoIds: [p1, p2], emailMeWhenReady: false, idempotencyKey: randomUUID() }),
     }))
     expect(response.status).toBe(409)
     expect((await response.json()).code).toBe('TEMPLATE_UNAVAILABLE')
@@ -432,13 +431,24 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect(trio.metadata.actor_count).toBe(3)
     expect(trio.maskKeys).toHaveLength(3)
 
-    await expect(
-      resolveTemplateForScene({ sceneSlug: 'holiday-at-home', durationSeconds: 8 }),
-    ).rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
+    const trio8 = await resolveTemplateForScene({ sceneSlug: 'holiday-at-home', durationSeconds: 8 })
+    expect(trio8.templateSlug).toBe('beta-trio')
+    expect(trio8.duration).toBe('8s')
+    expect(trio8.metadata.actor_count).toBe(3)
+    expect(trio8.metadata.frame_count).toBe(193)
+    expect(trio8.maskKeys).toHaveLength(3)
+
+    const lastLight5 = await resolveTemplateForScene({ sceneSlug: 'last-light', durationSeconds: 5 })
+    expect(lastLight5.templateSlug).toBe('beta-last-light')
+    expect(lastLight5.metadata.actor_count).toBe(1)
 
     await expect(
-      resolveTemplateForScene({ sceneSlug: 'last-light', durationSeconds: 5 }),
+      resolveTemplateForScene({ sceneSlug: 'first-things', durationSeconds: 5 }),
     ).rejects.toBeInstanceOf(TemplateUnavailableError)
+
+    await expect(
+      resolveTemplateForScene({ sceneSlug: 'coffee-for-two', durationSeconds: 5 }),
+    ).rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
   })
 
   it('validates photo rules, consent, template availability, plan locks, and insufficient Peaches', async () => {
@@ -453,7 +463,7 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
       createRenderJob({
         executor,
         userId: u,
-        input: { source: 'scene', sceneSlug: 'last-light', quality: '720p', photoIds: [pGood], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
+        input: { source: 'scene', sceneSlug: 'first-things', quality: '720p', photoIds: [pGood], emailMeWhenReady: true, idempotencyKey: `k-${randomUUID()}` },
       }),
     ).rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
 
