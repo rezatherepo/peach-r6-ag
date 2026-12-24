@@ -34,6 +34,7 @@ export default function AuthPage() {
   const { name: storedName, signedIn, hydrated, mode, signIn, refreshMe } = useUser()
   const { t } = useLanguage()
   const [step, setStep] = useState(false)
+  const [signInMethod, setSignInMethod] = useState<'password' | 'otp'>('password')
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -42,6 +43,7 @@ export default function AuthPage() {
   const [resend, setResend] = useState(30)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState('')
+  const [authError, setAuthError] = useState('')
   const boxRefs = useRef<(HTMLInputElement | null)[]>([])
   const tgContainerRef = useRef<HTMLDivElement | null>(null)
   const botUsername = publicEnv.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.trim() || ''
@@ -124,9 +126,7 @@ export default function AuthPage() {
   const startGoogle = () => {
     if (mode === 'demo') {
       completeDemoLogin()
-      return
     }
-    window.location.href = `/api/auth/oauth/google?next=${encodeURIComponent(targetNext)}`
   }
 
   const startTelegram = () => {
@@ -138,14 +138,57 @@ export default function AuthPage() {
     setToast('Configure NEXT_PUBLIC_TELEGRAM_BOT_USERNAME to enable Telegram Login')
   }
 
+  const signInWithPassword = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setAuthError('')
+    if (mode === 'demo') {
+      completeDemoLogin()
+      return
+    }
+    if (!email.trim() || !password) {
+      setAuthError('Enter your email and password')
+      return
+    }
+    setBusy(true)
+    try {
+      const res = await fetch('/api/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      })
+      const payload = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) {
+        const msg = payload.error || 'Invalid email or password'
+        setAuthError(msg)
+        setToast(msg)
+        return
+      }
+      track('signin')
+      await refreshMe()
+      const greetName = storedName || 'friend'
+      sessionStorage.setItem('peach-welcome-toast', `Welcome back, ${greetName}.`)
+      router.push(targetNext)
+      router.refresh()
+    } catch {
+      const msg = 'Unable to sign in right now'
+      setAuthError(msg)
+      setToast(msg)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const sendOtp = async (event: React.FormEvent) => {
     event.preventDefault()
+    setAuthError('')
     if (mode === 'demo') {
       setStep(true)
       return
     }
     if (signup && !consent18) {
-      setToast(t('Confirm you are 18 or older to continue'))
+      const msg = t('Confirm you are 18 or older to continue')
+      setAuthError(msg)
+      setToast(msg)
       return
     }
     setBusy(true)
@@ -162,12 +205,15 @@ export default function AuthPage() {
       const payload = (await res.json()) as { error?: string; retryAfter?: number }
       if (!res.ok) {
         if (payload.retryAfter) setResend(payload.retryAfter)
-        setToast(payload.error || 'Could not send sign-in code')
+        const msg = payload.error || 'Could not send sign-in code'
+        setAuthError(msg)
+        setToast(msg)
         return
       }
       setResend(60)
       setStep(true)
     } catch {
+      setAuthError('Could not send sign-in code')
       setToast('Could not send sign-in code')
     } finally {
       setBusy(false)
@@ -266,14 +312,23 @@ export default function AuthPage() {
           {!step ? (
             <>
               <div className="mt-6 grid gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={startGoogle}
-                  className="min-h-11 w-full rounded-full border border-border py-3 text-sm font-medium hover:bg-muted disabled:opacity-60"
-                >
-                  {t('Continue with Google')}
-                </button>
+                {mode === 'supabase' ? (
+                  <a
+                    href={`/api/auth/oauth/google?next=${encodeURIComponent(targetNext)}`}
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-border py-3 text-sm font-medium hover:bg-muted"
+                  >
+                    {t('Continue with Google')}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={startGoogle}
+                    className="min-h-11 w-full rounded-full border border-border py-3 text-sm font-medium hover:bg-muted disabled:opacity-60"
+                  >
+                    {t('Continue with Google')}
+                  </button>
+                )}
                 {mode === 'supabase' && botUsername ? (
                   <div ref={tgContainerRef} className="flex min-h-11 items-center justify-center" />
                 ) : (
@@ -295,7 +350,39 @@ export default function AuthPage() {
                 {t('or')}
                 <span className="h-px flex-1 bg-border" />
               </div>
-              <form onSubmit={sendOtp} className="flex flex-col gap-3">
+              {!signup && (
+                <div role="tablist" aria-label="Email sign-in method" className="mb-4 flex rounded-full bg-muted p-1">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={signInMethod === 'password'}
+                    onClick={() => {
+                      setSignInMethod('password')
+                      setAuthError('')
+                    }}
+                    className={`min-h-11 flex-1 rounded-full px-3 py-2 text-xs font-medium ${
+                      signInMethod === 'password' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {t('Password')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={signInMethod === 'otp'}
+                    onClick={() => {
+                      setSignInMethod('otp')
+                      setAuthError('')
+                    }}
+                    className={`min-h-11 flex-1 rounded-full px-3 py-2 text-xs font-medium ${
+                      signInMethod === 'otp' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {t('Email code')}
+                  </button>
+                </div>
+              )}
+              <form onSubmit={!signup && signInMethod === 'password' ? signInWithPassword : sendOtp} className="flex flex-col gap-3">
                 {signup && (
                   <label className="text-sm">
                     {t('First name')}
@@ -322,40 +409,51 @@ export default function AuthPage() {
                     className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 py-3"
                   />
                 </label>
+                {(signup || signInMethod === 'password') && (
+                  <label className="text-sm">
+                    {t('Password')}
+                    <input
+                      type="password"
+                      required
+                      minLength={signup ? 8 : 1}
+                      autoComplete={signup ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 py-3"
+                    />
+                  </label>
+                )}
                 {signup && (
-                  <>
-                    <label className="text-sm">
-                      {t('Password')}
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 py-3"
-                      />
-                    </label>
-                    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs leading-5 text-muted-foreground">
-                      <PeachCheckbox
-                        checked={consent18}
-                        onChange={e => setConsent18(e.target.checked)}
-                        ariaLabel={t('I confirm I am 18 or older and accept the Terms and Privacy.')}
-                      />
-                      <span>{t('I confirm I am 18 or older and accept the Terms and Privacy.')}</span>
-                    </label>
-                  </>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs leading-5 text-muted-foreground">
+                    <PeachCheckbox
+                      checked={consent18}
+                      required
+                      onChange={e => setConsent18(e.target.checked)}
+                      ariaLabel={t('I confirm I am 18 or older and accept the Terms and Privacy.')}
+                    />
+                    <span>{t('I confirm I am 18 or older and accept the Terms and Privacy.')}</span>
+                  </label>
+                )}
+                {authError && (
+                  <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    {authError}
+                  </p>
                 )}
                 <button
+                  type="submit"
                   disabled={busy}
-                  className="min-h-11 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+                  className="min-h-11 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
                 >
-                  {t('Send sign-in code')}
+                  {signup
+                    ? (busy ? 'Sending code…' : t('Create account'))
+                    : signInMethod === 'password'
+                      ? (busy ? 'Signing in…' : t('Sign in'))
+                      : (busy ? 'Sending code…' : t('Send sign-in code'))}
                 </button>
               </form>
               {signup && (
                 <p className="mt-3 text-center text-xs text-muted-foreground">
-                  {t('One free 8-second preview included.')}
+                  {mode === 'supabase' ? t('One free 5-second preview included.') : t('One free 8-second preview included.')}
                 </p>
               )}
             </>

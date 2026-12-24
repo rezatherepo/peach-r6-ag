@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { getAuthMode, resolveAuthMode } from '@/lib/supabase/mode'
-import { checkOtpRateLimit, resetOtpRateLimits } from '@/lib/server/rate-limit'
+import { checkOtpRateLimit, checkPasswordRateLimit, resetOtpRateLimits } from '@/lib/server/rate-limit'
 
 describe('auth mode selection (demo vs supabase)', () => {
   const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -58,5 +58,32 @@ describe('OTP send/resend rate limiter', () => {
     }
     const burst = checkOtpRateLimit({ email: 'u10@example.com', ip: '9.9.9.9', nowMs: t0 + 5_000, ipBurstLimit: 10 })
     expect(burst.allowed).toBe(false)
+  })
+
+  it('enforces password sign-in burst limits per email + IP pair and resets after window', () => {
+    const t0 = 1_700_000_000_000
+    for (let i = 0; i < 3; i++) {
+      expect(
+        checkPasswordRateLimit({ email: 'qa@example.com', ip: '2.2.2.2', nowMs: t0, windowMs: 60_000, pairLimit: 3 }),
+      ).toEqual({ allowed: true })
+    }
+    const blocked = checkPasswordRateLimit({
+      email: 'qa@example.com',
+      ip: '2.2.2.2',
+      nowMs: t0 + 10_000,
+      windowMs: 60_000,
+      pairLimit: 3,
+    })
+    expect(blocked).toEqual({ allowed: false, retryAfterSeconds: 50 })
+
+    expect(
+      checkPasswordRateLimit({
+        email: 'qa@example.com',
+        ip: '2.2.2.2',
+        nowMs: t0 + 60_000,
+        windowMs: 60_000,
+        pairLimit: 3,
+      }),
+    ).toEqual({ allowed: true })
   })
 })

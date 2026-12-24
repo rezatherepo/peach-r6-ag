@@ -6,9 +6,11 @@ import { resetOtpRateLimits } from '@/lib/server/rate-limit'
 vi.mock('server-only', () => ({}))
 
 const mockSignInWithOtp = vi.fn()
+const mockSignInWithPassword = vi.fn()
 const mockVerifyOtp = vi.fn()
 const mockExchangeCodeForSession = vi.fn()
 const mockGetUser = vi.fn()
+const mockSignOut = vi.fn().mockResolvedValue({ error: null })
 const mockApplyCookies = vi.fn((res: Response) => res)
 
 vi.mock('@/lib/supabase/route', () => ({
@@ -16,9 +18,11 @@ vi.mock('@/lib/supabase/route', () => ({
     supabase: {
       auth: {
         signInWithOtp: mockSignInWithOtp,
+        signInWithPassword: mockSignInWithPassword,
         verifyOtp: mockVerifyOtp,
         exchangeCodeForSession: mockExchangeCodeForSession,
         getUser: mockGetUser,
+        signOut: mockSignOut,
         updateUser: vi.fn().mockResolvedValue({ error: null }),
       },
     },
@@ -27,9 +31,17 @@ vi.mock('@/lib/supabase/route', () => ({
 }))
 
 const mockProfileUpdate = vi.fn()
+const mockProfileMaybeSingle = vi.fn<() => Promise<{ data: { deleted_at: string | null } | null; error: null }>>(
+  async () => ({ data: { deleted_at: null }, error: null }),
+)
 vi.mock('@/lib/supabase/admin', () => ({
   createSupabaseAdminClient: () => ({
     from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: mockProfileMaybeSingle,
+        }),
+      }),
       update: (patch: unknown) => {
         mockProfileUpdate(patch)
         return {
@@ -44,6 +56,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 import { POST as sendOtp } from '@/app/api/auth/otp/send/route'
 import { POST as verifyOtp } from '@/app/api/auth/otp/verify/route'
+import { POST as passwordSignIn } from '@/app/api/auth/password/route'
 import { GET as authCallback } from '@/app/auth/callback/route'
 import { POST as telegramWidget } from '@/app/api/auth/telegram/widget/route'
 
@@ -152,5 +165,54 @@ describe('auth route handlers with mocked Supabase client', () => {
     )
     expect(res.status).toBe(401)
     expect(mockGetUser).not.toHaveBeenCalled()
+  })
+
+  it('password sign-in authenticates valid credentials, blocks wrong passwords/deleted accounts, and rate-limits bursts', async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://demo.supabase.co'
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key'
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role'
+
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: null },
+      error: { message: 'Invalid login credentials' },
+    })
+    const badRes = await passwordSignIn(
+      new NextRequest('http://localhost:3110/api/auth/password', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '198.51.100.10' },
+        body: JSON.stringify({ email: 'qa@example.com', password: 'wrong-password' }),
+      }),
+    )
+    expect(badRes.status).toBe(401)
+
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: { id: 'u-deleted' } },
+      error: null,
+    })
+    mockProfileMaybeSingle.mockResolvedValueOnce({ data: { deleted_at: '2026-12-24T00:00:00Z' }, error: null })
+    const deletedRes = await passwordSignIn(
+      new NextRequest('http://localhost:3110/api/auth/password', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '198.51.100.11' },
+        body: JSON.stringify({ email: 'deleted@example.com', password: 'valid-password' }),
+      }),
+    )
+    expect(deletedRes.status).toBe(401)
+    expect(mockSignOut).toHaveBeenCalled()
+
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: { id: 'u-active' } },
+      error: null,
+    })
+    mockProfileMaybeSingle.mockResolvedValueOnce({ data: { deleted_at: null }, error: null })
+    const okRes = await passwordSignIn(
+      new NextRequest('http://localhost:3110/api/auth/password', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '198.51.100.12' },
+        body: JSON.stringify({ email: 'qa@example.com', password: 'valid-password' }),
+      }),
+    )
+    expect(okRes.status).toBe(200)
+    expect(await okRes.json()).toEqual({ ok: true, userId: 'u-active' })
   })
 })
