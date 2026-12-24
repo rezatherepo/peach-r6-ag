@@ -52,13 +52,15 @@ export interface SwapOutputTargets {
   posterPutUrl?: string
 }
 
+export type SwapDuration = TemplateDuration | '4s'
+
 /** Provider Contract v2: presigned GET inputs + presigned PUT outputs. */
 export interface SwapJobInput {
   renderId: string
   actorCount: number
   faceMap?: { slot: number; actor: string; frame: number; position: number }[]
   templateSlug: string
-  duration: TemplateDuration
+  duration: SwapDuration
   templateVideoPath: string
   metadataPath: string
   maskPaths: string[]

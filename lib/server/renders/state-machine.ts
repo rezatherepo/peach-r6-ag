@@ -243,3 +243,49 @@ export async function insertNotification(
     [params.userId, params.type, params.title, params.body, params.href ?? null],
   )
 }
+
+/**
+ * Atomically restores `profiles.free_trial_used = false` when a free-trial render
+ * fails or is canceled before delivery. Must be called inside the same transaction
+ * that locks the render row and verifies non-terminal -> failed/canceled transition.
+ */
+export async function restoreFreeTrialInTx(
+  tx: SqlQueryClient,
+  params: { userId: string; renderId: string },
+): Promise<boolean> {
+  const evRes = await tx.query<{ is_free_trial: boolean }>(
+    `select exists (
+       select 1
+       from public.render_events
+       where render_id = $1
+         and (data->>'freeTrial') = 'true'
+     ) as is_free_trial`,
+    [params.renderId],
+  )
+  if (!evRes.rows[0]?.is_free_trial) return false
+
+  await tx.query('select pg_advisory_xact_lock(hashtext($1)::bigint)', [params.userId])
+
+  const otherRes = await tx.query<{ has_other: boolean }>(
+    `select exists (
+       select 1
+       from public.renders r
+       join public.render_events re on re.render_id = r.id
+       where r.user_id = $1
+         and r.id <> $2
+         and r.status not in ('failed', 'canceled')
+         and (re.data->>'freeTrial') = 'true'
+     ) as has_other`,
+    [params.userId, params.renderId],
+  )
+  if (otherRes.rows[0]?.has_other) return false
+
+  const upd = await tx.query<{ id: string }>(
+    `update public.profiles
+     set free_trial_used = false
+     where id = $1 and free_trial_used = true
+     returning id`,
+    [params.userId],
+  )
+  return Boolean(upd.rows[0])
+}

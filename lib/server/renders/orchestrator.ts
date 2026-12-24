@@ -1,5 +1,10 @@
 import { sampleBenchmark } from './benchmark'
-import { startHosted, type HostedGeneration } from './hosted'
+import {
+  assembleSwappedShots,
+  startHostedSession,
+  type HostedGeneration,
+  type SwappedShotArtifact,
+} from './hosted'
 import { requireFaces } from './consent'
 import { rejectReason, type Review } from './quality'
 import { reserveCall, settleCall } from './calls'
@@ -19,12 +24,14 @@ import {
   renderClean1080Key,
   renderPosterKey,
   renderPreview720Key,
+  type SwapDuration,
   type SwapProvider,
 } from '@/lib/server/providers/swap'
 import { QUEUES } from '@/lib/server/queue'
 import {
   insertNotification,
   recordAnalyticsEvent,
+  restoreFreeTrialInTx,
   transitionRenderInTx,
   type RenderStatus,
 } from '@/lib/server/renders/state-machine'
@@ -250,6 +257,7 @@ async function finalizeRenderSuccess(params: {
   references: string[]
   provider: string
   callKey: string
+  shotCallKeys?: string[]
   benchmark: boolean
   outputs: {
     preview720Key: string
@@ -347,7 +355,12 @@ async function finalizeRenderSuccess(params: {
            bytes = excluded.bytes,
            duration_ms = excluded.duration_ms`,
         [renderId, o.kind, o.key, o.width, o.height, o.bytes, o.kind === 'poster' ? null : durMs, o.watermarked, o.codec,
-          JSON.stringify({ disclosure: 'AI-generated', provider: params.provider, callKey: params.callKey })],
+          JSON.stringify({
+            disclosure: 'AI-generated',
+            provider: params.provider,
+            callKey: params.callKey,
+            ...(params.shotCallKeys ? { shotCallKeys: params.shotCallKeys } : {}),
+          })],
       )
     }
 
@@ -390,7 +403,7 @@ export async function finalizeRenderFailure(params: {
   renderId: string
   errorCode: string
   errorMessage: string
-}): Promise<{ finalStatus: 'failed'; refunded: boolean }> {
+}): Promise<{ finalStatus: 'failed'; refunded: boolean; freeTrialRestored: boolean }> {
   const { executor, renderId, errorCode, errorMessage } = params
   const rRes = await executor.query<{
     id: string
@@ -401,7 +414,7 @@ export async function finalizeRenderFailure(params: {
   const render = rRes.rows[0]
   if (!render) throw new Error(`Render not found: ${renderId}`)
   if (render.status === 'failed' || render.status === 'canceled' || render.status === 'ready') {
-    return { finalStatus: 'failed', refunded: false }
+    return { finalStatus: 'failed', refunded: false, freeTrialRestored: false }
   }
 
   let refundLedgerId: string | null = null
@@ -416,7 +429,30 @@ export async function finalizeRenderFailure(params: {
     }
   }
 
-  await executor.transaction(async tx => {
+  const outcome = await executor.transaction(async tx => {
+    const lockedRes = await tx.query<{
+      id: string
+      user_id: string
+      peaches_cost: number
+      status: RenderStatus
+      peaches_refunded: boolean
+    }>(
+      'select id, user_id, peaches_cost, status, peaches_refunded from public.renders where id = $1 for update',
+      [renderId],
+    )
+    const locked = lockedRes.rows[0]
+    if (!locked || locked.status === 'failed' || locked.status === 'canceled' || locked.status === 'ready') {
+      return { refunded: false, freeTrialRestored: false }
+    }
+
+    let freeTrialRestored = false
+    if (!refunded && Number(locked.peaches_cost) === 0 && !locked.peaches_refunded) {
+      freeTrialRestored = await restoreFreeTrialInTx(tx, {
+        userId: locked.user_id,
+        renderId,
+      })
+    }
+
     await transitionRenderInTx(tx, {
       renderId,
       to: 'failed',
@@ -424,28 +460,37 @@ export async function finalizeRenderFailure(params: {
       message: errorMessage,
       errorCode,
       errorMessage,
-      peachesRefunded: refunded,
+      peachesRefunded: refunded || freeTrialRestored,
       refundLedgerId,
+      data: freeTrialRestored ? { freeTrialRestored: true } : undefined,
     })
 
     await insertNotification(tx, {
-      userId: render.user_id,
+      userId: locked.user_id,
       type: 'refund',
-      title: refunded ? 'Render failed · Peaches returned' : 'Render failed',
+      title: refunded
+        ? 'Render failed · Peaches returned'
+        : freeTrialRestored
+          ? 'Render failed · Free trial restored'
+          : 'Render failed',
       body: refunded
-        ? `${render.peaches_cost} Peaches were returned to your balance.`
-        : errorMessage,
+        ? `${locked.peaches_cost} Peaches were returned to your balance.`
+        : freeTrialRestored
+          ? 'Your free trial render was restored so you can try again.'
+          : errorMessage,
       href: `/jobs/${renderId}`,
     })
 
     await recordAnalyticsEvent(tx, {
-      userId: render.user_id,
+      userId: locked.user_id,
       event: 'render_failed',
-      props: { renderId, errorCode },
+      props: { renderId, errorCode, ...(freeTrialRestored ? { freeTrialRestored: true } : {}) },
     })
+
+    return { refunded, freeTrialRestored }
   })
 
-  return { finalStatus: 'failed', refunded }
+  return { finalStatus: 'failed', refunded: outcome.refunded, freeTrialRestored: outcome.freeTrialRestored }
 }
 
 /**
@@ -459,7 +504,8 @@ export async function orchestrateRender(params: {
   hosted?: HostedGeneration
   review?: Review
   provider?: SwapProvider
-  r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'createPresignedPutUrl' | 'getBuffer' | 'head'>
+  r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'createPresignedPutUrl' | 'getBuffer' | 'head'> &
+    Partial<Pick<R2Storage, 'putBuffer' | 'copy'>>
   pollIntervalMs?: number
   maxPolls?: number
   repoRoot?: string
@@ -518,16 +564,26 @@ export async function orchestrateRender(params: {
       videoKey: 'benchmark-portrait-v1', metadataKey: '', maskKeys: [] as string[], audioKey: null,
     } :
       render.source === 'scene' && render.scene_slug
-        ? await resolveTemplateForScene({
-            sceneSlug: render.scene_slug,
-            durationSeconds: render.duration_seconds,
-            r2: params.r2,
-            repoRoot: params.repoRoot,
-          })
+        ? params.hosted && render.duration_seconds === 8
+          ? {
+              ...(await resolveTemplateForScene({
+                sceneSlug: render.scene_slug,
+                durationSeconds: 5,
+                r2: params.r2,
+                repoRoot: params.repoRoot,
+              })),
+              duration: '8s' as const,
+            }
+          : await resolveTemplateForScene({
+              sceneSlug: render.scene_slug,
+              durationSeconds: render.duration_seconds,
+              r2: params.r2,
+              repoRoot: params.repoRoot,
+            })
         : {
             metadata: { actor_count: 1 },
             templateSlug: 'beta-explicit-solo',
-            duration: '5s' as const,
+            duration: (render.duration_seconds === 8 ? '8s' : '5s') as '5s' | '8s',
             videoKey: 'templates/beta-explicit-solo/5s/video.mp4',
             metadataKey: 'templates/beta-explicit-solo/5s/metadata.json',
             maskKeys: ['templates/beta-explicit-solo/5s/masks/actor_1.mp4'],
@@ -572,307 +628,408 @@ export async function orchestrateRender(params: {
       }),
     )
 
-    const generate = params.hosted
-      ? await startHosted(executor, params.hosted, renderId, references, base.videoKey, base.duration === '8s' ? 8 : 5)
+    const hostedSession = params.hosted
+      ? await startHostedSession(executor, params.hosted, renderId, references, base.videoKey, base.duration === '8s' ? 8 : 5)
       : null
+    const shotPlans = hostedSession
+      ? hostedSession.plan
+      : [{ shot: 0, seconds: base.duration === '8s' ? 8 : 5, approvedFrameKey: '' }]
+    const multiShot = shotPlans.length > 1
     const defaults = lockedSwapDefaultsForActors(Math.max(1, photoKeys.length))
+    const acceptedShots: SwappedShotArtifact[] = []
+    let hasEnteredRendering = false
 
-    for (const take of [0, 1, 2] as const) {
-      const templateInfo = generate ? { ...base, ...await generate(take) } : base
-      const faceMap = 'actors' in templateInfo.metadata ? templateInfo.metadata.actors.map((actor, slot) => ({
-        slot, actor: actor.actor_id, frame: actor.ref_frame, position: actor.ref_pos,
-      })) : undefined
-      const outputId = take ? renderId + '/take-' + take : renderId
-      // Contract v2: presign template GET URLs (scenes bucket) and output PUT URLs (renders bucket)
-      // The v2 internal preview/master fields alias one private asset in 480p trials.
-      const preview720Key = benchmark ? 'renders/' + outputId + '/preview_480.mp4' : renderPreview720Key(outputId)
-      const clean1080Key = benchmark ? preview720Key : renderClean1080Key(outputId)
-      const posterKey = renderPosterKey(outputId)
-      let templateVideoUrl: string | undefined
-      let metadataUrl: string | undefined
-      let maskUrls: string[] | undefined
-      let audioUrl: string | null = null
-      let preview720PutUrl: string | undefined
-      let clean1080PutUrl: string | undefined
-      let posterPutUrl: string | undefined
+    for (const shotPlan of shotPlans) {
+      let shotAccepted = false
+      for (const take of [0, 1, 2] as const) {
+        const preparedShot = hostedSession ? await hostedSession.prepareShot(shotPlan.shot, take) : null
+        const shotDuration: SwapDuration = preparedShot
+          ? (`${preparedShot.seconds}s` as SwapDuration)
+          : base.duration
+        const templateInfo = preparedShot ? { ...base, ...preparedShot, duration: shotDuration } : { ...base, duration: shotDuration }
+        const faceMap = 'actors' in templateInfo.metadata ? templateInfo.metadata.actors.map((actor, slot) => ({
+          slot, actor: actor.actor_id, frame: actor.ref_frame, position: actor.ref_pos,
+        })) : undefined
+        const outputId = multiShot
+          ? `${renderId}/shots/${shotPlan.shot}/take-${take}`
+          : (take ? renderId + '/take-' + take : renderId)
+        // Contract v2: presign template GET URLs (scenes bucket) and output PUT URLs (renders bucket)
+        // The v2 internal preview/master fields alias one private asset in 480p trials.
+        const preview720Key = benchmark ? 'renders/' + outputId + '/preview_480.mp4' : renderPreview720Key(outputId)
+        const clean1080Key = benchmark ? preview720Key : renderClean1080Key(outputId)
+        const posterKey = renderPosterKey(outputId)
+        let templateVideoUrl: string | undefined
+        let metadataUrl: string | undefined
+        let maskUrls: string[] | undefined
+        let audioUrl: string | null = null
+        let preview720PutUrl: string | undefined
+        let clean1080PutUrl: string | undefined
+        let posterPutUrl: string | undefined
 
-      if (storage) {
-        try {
-          templateVideoUrl = (
-            await storage.createPresignedGetUrl({
-              bucket: generate ? 'renders' : 'scenes',
-              key: templateInfo.videoKey,
-              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-            })
-          ).url
-          metadataUrl = (
-            await storage.createPresignedGetUrl({
-              bucket: generate ? 'renders' : 'scenes',
-              key: templateInfo.metadataKey,
-              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-            })
-          ).url
-          maskUrls = await Promise.all(
-            templateInfo.maskKeys.map(
-              async k =>
-                (
-                  await storage.createPresignedGetUrl({
-                    bucket: generate ? 'renders' : 'scenes',
-                    key: k,
-                    expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-                  })
-                ).url,
-            ),
-          )
-          if (templateInfo.audioKey) {
-            audioUrl = (
+        if (storage) {
+          try {
+            templateVideoUrl = (
               await storage.createPresignedGetUrl({
-                bucket: generate ? 'renders' : 'scenes',
-                key: templateInfo.audioKey,
+                bucket: hostedSession ? 'renders' : 'scenes',
+                key: templateInfo.videoKey,
                 expiresIn: PRESIGN_WORKER_TTL_SECONDS,
               })
             ).url
-          }
-          preview720PutUrl = (
-            await storage.createPresignedPutUrl({
-              bucket: 'renders',
-              key: preview720Key,
-              contentType: 'video/mp4',
-              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-            })
-          ).url
-          clean1080PutUrl = benchmark ? preview720PutUrl : (
-            await storage.createPresignedPutUrl({
-              bucket: 'renders',
-              key: clean1080Key,
-              contentType: 'video/mp4',
-              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-            })
-          ).url
-          posterPutUrl = (
-            await storage.createPresignedPutUrl({
-              bucket: 'renders',
-              key: posterKey,
-              contentType: 'image/jpeg',
-              expiresIn: PRESIGN_WORKER_TTL_SECONDS,
-            })
-          ).url
-        } catch (error) {
-          if (provider.name === 'runpod') throw error
-          // Leave undefined when running against a minimal mock storage in unit tests
-        }
-      }
-
-      if (params.hosted || provider.name !== 'mock') await requireFaces(executor, renderId, references)
-      const callKey = JSON.stringify([renderId, 'swap', render.attempt_count, take])
-      const reserved = await reserveCall(executor, callKey, {
-        renderId, shot: 0, take, seconds: parseInt(templateInfo.duration), loras: [],
-        provider: provider.name, model: defaults.variant, label: 'internal',
-        payload: [templateInfo.videoKey, photoKeys, render.quality, defaults],
-      })
-      let submitted: { jobId: string }
-      let resumed = false
-      if (!reserved) {
-        const existingRes = await executor.query<{ status: string; external_id: string | null }>(
-          'select status, external_id from public.provider_calls where idempotency_key = $1 limit 1',
-          [callKey],
-        )
-        const existing = existingRes.rows[0]
-        if (existing && existing.status === 'pending' && existing.external_id) {
-          submitted = { jobId: existing.external_id }
-          resumed = true
-        } else {
-          return { status: 'skipped' }
-        }
-      } else {
-        const photos = await signPhotos()
-        submitted = await provider.submit({
-          renderId,
-          actorCount,
-          faceMap,
-          templateSlug: templateInfo.templateSlug,
-          duration: templateInfo.duration,
-          templateVideoPath: templateInfo.videoKey,
-          metadataPath: templateInfo.metadataKey,
-          maskPaths: templateInfo.maskKeys,
-          audioPath: templateInfo.audioKey,
-          templateVideoUrl,
-          metadataUrl,
-          maskUrls,
-          audioUrl,
-          photos,
-          quality: render.quality,
-          defaults,
-          outputs: {
-            preview720Key,
-            clean1080Key,
-            posterKey,
-            preview720PutUrl,
-            clean1080PutUrl,
-            posterPutUrl,
-          },
-        })
-
-        if (benchmark) await benchmark.accepted(callKey, submitted.jobId)
-        else if (submitted.jobId) {
-          await executor.query('update public.provider_calls set external_id=$2 where idempotency_key=$1', [callKey, submitted.jobId])
-        }
-      }
-
-      // Stage 2: rendering (15 -> 80)
-      await executor.transaction(tx =>
-        transitionRenderInTx(tx, {
-          renderId,
-          to: 'rendering',
-          stage: 'rendering',
-          progress: 20,
-          message: resumed ? 'Resuming face swap' : 'Running face swap',
-          provider: provider.name,
-          providerJobId: submitted.jobId,
-          allowSameStatusProgress: take > 0 || resumed,
-          data: { swapDefaults: defaults, take, ...(resumed ? { resumed: true } : {}) },
-        }),
-      )
-
-      const deadline = Date.now() + budget.totalTimeoutSeconds * 1000
-      const envPollErrLimit = Number(process.env.PIPELINE_POLL_ERROR_LIMIT ?? 5)
-      const pollErrorLimit = Math.max(1, Number.isFinite(envPollErrLimit) ? Math.floor(envPollErrLimit) : 5)
-      const poll = async () => {
-        const remaining = deadline - Date.now()
-        if (remaining <= 0) throw new Error('Provider deadline exceeded')
-        const signal = AbortSignal.timeout(remaining)
-        const result = await Promise.race([
-          provider.poll(submitted.jobId, signal),
-          new Promise<never>((_, reject) => signal.addEventListener('abort',
-            () => reject(new Error('Provider deadline exceeded')), { once: true })),
-        ])
-        if (Date.now() >= deadline) throw new Error('Provider deadline exceeded')
-        return result
-      }
-      let consecutivePollErrors = 0
-      const safePoll = async () => {
-        while (true) {
-          try {
-            const result = await poll()
-            consecutivePollErrors = 0
-            return result
-          } catch (err) {
-            consecutivePollErrors++
-            const msg = err instanceof Error ? err.message : String(err)
-            console.warn(
-              `[worker] poll transient error (render=${renderId}, job=${submitted.jobId}, attempt=${consecutivePollErrors}/${pollErrorLimit}): ${msg}`,
+            metadataUrl = (
+              await storage.createPresignedGetUrl({
+                bucket: hostedSession ? 'renders' : 'scenes',
+                key: templateInfo.metadataKey,
+                expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+              })
+            ).url
+            maskUrls = await Promise.all(
+              templateInfo.maskKeys.map(
+                async k =>
+                  (
+                    await storage.createPresignedGetUrl({
+                      bucket: hostedSession ? 'renders' : 'scenes',
+                      key: k,
+                      expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+                    })
+                  ).url,
+              ),
             )
-            const remaining = deadline - Date.now()
-            if (consecutivePollErrors >= pollErrorLimit || remaining <= 0) {
-              throw err
+            if (templateInfo.audioKey) {
+              audioUrl = (
+                await storage.createPresignedGetUrl({
+                  bucket: hostedSession ? 'renders' : 'scenes',
+                  key: templateInfo.audioKey,
+                  expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+                })
+              ).url
             }
-            if (pollIntervalMs > 0) {
-              await sleep(Math.min(pollIntervalMs, remaining))
-            }
-            if (Date.now() >= deadline) {
-              throw err
-            }
+            preview720PutUrl = (
+              await storage.createPresignedPutUrl({
+                bucket: 'renders',
+                key: preview720Key,
+                contentType: 'video/mp4',
+                expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+              })
+            ).url
+            clean1080PutUrl = benchmark ? preview720PutUrl : (
+              await storage.createPresignedPutUrl({
+                bucket: 'renders',
+                key: clean1080Key,
+                contentType: 'video/mp4',
+                expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+              })
+            ).url
+            posterPutUrl = (
+              await storage.createPresignedPutUrl({
+                bucket: 'renders',
+                key: posterKey,
+                contentType: 'image/jpeg',
+                expiresIn: PRESIGN_WORKER_TTL_SECONDS,
+              })
+            ).url
+          } catch (error) {
+            if (provider.name === 'runpod') throw error
+            // Leave undefined when running against a minimal mock storage in unit tests
           }
         }
-      }
-      let pollRes = await safePoll()
-      let polls = 0
-      while ((pollRes.status === 'queued' || pollRes.status === 'running') && polls < maxPolls) {
-        polls++
-        const pct = Math.min(78, 20 + polls * 6)
+
+        if (params.hosted || provider.name !== 'mock') await requireFaces(executor, renderId, references)
+        const callKey = multiShot
+          ? JSON.stringify([renderId, 'swap', render.attempt_count, shotPlan.shot, take])
+          : JSON.stringify([renderId, 'swap', render.attempt_count, take])
+        const reserved = await reserveCall(executor, callKey, {
+          renderId, shot: shotPlan.shot, take, seconds: shotPlan.seconds, loras: [],
+          provider: provider.name, model: defaults.variant, label: 'internal',
+          payload: [templateInfo.videoKey, photoKeys, render.quality, defaults],
+        })
+        let submitted: { jobId: string }
+        let resumed = false
+        if (!reserved) {
+          const existingRes = await executor.query<{ status: string; external_id: string | null }>(
+            'select status, external_id from public.provider_calls where idempotency_key = $1 limit 1',
+            [callKey],
+          )
+          const existing = existingRes.rows[0]
+          if (existing && existing.status === 'pending' && existing.external_id) {
+            submitted = { jobId: existing.external_id }
+            resumed = true
+          } else {
+            return { status: 'skipped' }
+          }
+        } else {
+          const photos = await signPhotos()
+          submitted = await provider.submit({
+            renderId,
+            actorCount,
+            faceMap,
+            templateSlug: templateInfo.templateSlug,
+            duration: templateInfo.duration,
+            templateVideoPath: templateInfo.videoKey,
+            metadataPath: templateInfo.metadataKey,
+            maskPaths: templateInfo.maskKeys,
+            audioPath: templateInfo.audioKey,
+            templateVideoUrl,
+            metadataUrl,
+            maskUrls,
+            audioUrl,
+            photos,
+            quality: render.quality,
+            defaults,
+            outputs: {
+              preview720Key,
+              clean1080Key,
+              posterKey,
+              preview720PutUrl,
+              clean1080PutUrl,
+              posterPutUrl,
+            },
+          })
+
+          if (benchmark) await benchmark.accepted(callKey, submitted.jobId)
+          else if (submitted.jobId) {
+            await executor.query('update public.provider_calls set external_id=$2 where idempotency_key=$1', [callKey, submitted.jobId])
+          }
+        }
+
+        // Stage 2: rendering (15 -> 80)
+        const shotBaseProgress = multiShot
+          ? Math.min(72, 20 + Math.floor((shotPlan.shot / shotPlans.length) * 52))
+          : 20
         await executor.transaction(tx =>
           transitionRenderInTx(tx, {
             renderId,
             to: 'rendering',
             stage: 'rendering',
-            progress: pct,
-            message: pollRes.status === 'queued' ? 'Waiting for GPU worker' : 'Rendering frames',
-            allowSameStatusProgress: true,
+            progress: shotBaseProgress,
+            message: resumed
+              ? (multiShot ? `Resuming face swap (shot ${shotPlan.shot + 1}/${shotPlans.length})` : 'Resuming face swap')
+              : (multiShot ? `Running face swap (shot ${shotPlan.shot + 1}/${shotPlans.length}, take ${take + 1})` : 'Running face swap'),
+            provider: provider.name,
+            providerJobId: submitted.jobId,
+            allowSameStatusProgress: hasEnteredRendering || take > 0 || resumed,
+            data: {
+              swapDefaults: defaults,
+              shot: shotPlan.shot,
+              totalShots: shotPlans.length,
+              take,
+              ...(resumed ? { resumed: true } : {}),
+            },
           }),
         )
-        if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
-        pollRes = await safePoll()
-      }
+        hasEnteredRendering = true
 
-      if (pollRes.status === 'failed') await settleCall(executor, callKey, 'failed', pollRes.costUsd)
-      if (pollRes.status !== 'succeeded' || !pollRes.outputs || !completeOutputs(pollRes.outputs)) {
-        await finalizeRenderFailure({
-          executor,
-          renderId,
-          errorCode: 'PROVIDER_FAILED',
-          errorMessage: pollRes.error ?? 'Render provider timed out or failed.',
+        const deadline = Date.now() + budget.totalTimeoutSeconds * 1000
+        const envPollErrLimit = Number(process.env.PIPELINE_POLL_ERROR_LIMIT ?? 5)
+        const pollErrorLimit = Math.max(1, Number.isFinite(envPollErrLimit) ? Math.floor(envPollErrLimit) : 5)
+        const poll = async () => {
+          const remaining = deadline - Date.now()
+          if (remaining <= 0) throw new Error('Provider deadline exceeded')
+          const signal = AbortSignal.timeout(remaining)
+          const result = await Promise.race([
+            provider.poll(submitted.jobId, signal),
+            new Promise<never>((_, reject) => signal.addEventListener('abort',
+              () => reject(new Error('Provider deadline exceeded')), { once: true })),
+          ])
+          if (Date.now() >= deadline) throw new Error('Provider deadline exceeded')
+          return result
+        }
+        let consecutivePollErrors = 0
+        const safePoll = async () => {
+          while (true) {
+            try {
+              const result = await poll()
+              consecutivePollErrors = 0
+              return result
+            } catch (err) {
+              consecutivePollErrors++
+              const msg = err instanceof Error ? err.message : String(err)
+              console.warn(
+                `[worker] poll transient error (render=${renderId}, job=${submitted.jobId}, attempt=${consecutivePollErrors}/${pollErrorLimit}): ${msg}`,
+              )
+              const remaining = deadline - Date.now()
+              if (consecutivePollErrors >= pollErrorLimit || remaining <= 0) {
+                throw err
+              }
+              if (pollIntervalMs > 0) {
+                await sleep(Math.min(pollIntervalMs, remaining))
+              }
+              if (Date.now() >= deadline) {
+                throw err
+              }
+            }
+          }
+        }
+        let pollRes = await safePoll()
+        let polls = 0
+        while ((pollRes.status === 'queued' || pollRes.status === 'running') && polls < maxPolls) {
+          polls++
+          const pct = Math.min(78, shotBaseProgress + polls * 6)
+          await executor.transaction(tx =>
+            transitionRenderInTx(tx, {
+              renderId,
+              to: 'rendering',
+              stage: 'rendering',
+              progress: pct,
+              message: pollRes.status === 'queued' ? 'Waiting for GPU worker' : 'Rendering frames',
+              allowSameStatusProgress: true,
+            }),
+          )
+          if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
+          pollRes = await safePoll()
+        }
+
+        if (pollRes.status === 'failed') await settleCall(executor, callKey, 'failed', pollRes.costUsd)
+        if (pollRes.status !== 'succeeded' || !pollRes.outputs || !completeOutputs(pollRes.outputs)) {
+          await finalizeRenderFailure({
+            executor,
+            renderId,
+            errorCode: 'PROVIDER_FAILED',
+            errorMessage: pollRes.error ?? 'Render provider timed out or failed.',
+          })
+          return { status: 'failed' }
+        }
+
+        if (provider.name === 'runpod') {
+          if (!storage) throw new Error('Missing output storage')
+          const out = pollRes.outputs
+          for (const [expected, actual, bytes] of [
+            [preview720Key, out.preview720Key, out.bytes?.preview720],
+            [clean1080Key, out.clean1080Key, out.bytes?.clean1080],
+            [posterKey, out.posterKey, out.bytes?.poster],
+          ] as const) {
+            if (expected !== actual || !bytes || bytes <= 0) throw new Error('Invalid worker delivery')
+            const head = await storage.head({ bucket: 'renders', key: expected })
+            if (!head.exists || head.contentLength !== bytes) throw new Error('R2 output length mismatch')
+          }
+        }
+
+        await settleCall(executor, callKey, 'success', benchmark ? undefined : pollRes.costUsd, pollRes.outputs.clean1080Key)
+
+        if (benchmark) {
+          const evidence = sampleBenchmark(pollRes.frameMetrics)
+          await executor.query('update public.provider_calls set benchmark_frames=($2::text)::jsonb where idempotency_key=$1',
+            [callKey, JSON.stringify(evidence)])
+        }
+        if (params.review) {
+          let rejectionReason: string | null = null
+          try {
+            const report = await params.review.inspect(pollRes.outputs.clean1080Key, [...references], pollRes.frameMetrics, submitted.jobId)
+            const frames = 'frame_count' in templateInfo.metadata ? templateInfo.metadata.frame_count : 0
+            rejectionReason = rejectReason(report, params.review.limits, references, frames)
+          } catch (reviewErr) {
+            const msg = reviewErr instanceof Error ? reviewErr.message : String(reviewErr)
+            if (!benchmark && take < 2 && /rejected/i.test(msg)) {
+              rejectionReason = 'review_rejected'
+            } else {
+              throw reviewErr
+            }
+          }
+          if (rejectionReason) {
+            if (benchmark || take === 2 || rejectionReason === 'coverage') {
+              throw Error('QA rejection: ' + rejectionReason)
+            }
+            await executor.transaction(tx =>
+              transitionRenderInTx(tx, {
+                renderId,
+                to: 'rendering',
+                stage: 'rendering',
+                progress: shotBaseProgress,
+                message: `Retaking shot ${shotPlan.shot + 1} (${rejectionReason})`,
+                allowSameStatusProgress: true,
+                data: { shot: shotPlan.shot, take, retryReason: rejectionReason },
+              }),
+            )
+            continue
+          }
+        }
+
+        acceptedShots.push({
+          shot: shotPlan.shot,
+          take,
+          seconds: shotPlan.seconds,
+          callKey,
+          jobId: submitted.jobId,
+          costUsd: benchmark ? undefined : pollRes.costUsd,
+          outputs: pollRes.outputs,
         })
-        return { status: 'failed' }
+        shotAccepted = true
+        break
       }
 
-      if (provider.name === 'runpod') {
-        if (!storage) throw new Error('Missing output storage')
-        const out = pollRes.outputs
-        for (const [expected, actual, bytes] of [
-          [preview720Key, out.preview720Key, out.bytes?.preview720],
-          [clean1080Key, out.clean1080Key, out.bytes?.clean1080],
-          [posterKey, out.posterKey, out.bytes?.poster],
-        ] as const) {
-          if (expected !== actual || !bytes || bytes <= 0) throw new Error('Invalid worker delivery')
-          const head = await storage.head({ bucket: 'renders', key: expected })
-          if (!head.exists || head.contentLength !== bytes) throw new Error('R2 output length mismatch')
-        }
+      if (!shotAccepted) {
+        throw Error(`Retakes exhausted for shot ${shotPlan.shot}`)
       }
-
-      await settleCall(executor, callKey, 'success', benchmark ? undefined : pollRes.costUsd, pollRes.outputs.clean1080Key)
-
-      if (benchmark) {
-        const evidence = sampleBenchmark(pollRes.frameMetrics)
-        await executor.query('update public.provider_calls set benchmark_frames=($2::text)::jsonb where idempotency_key=$1',
-          [callKey, JSON.stringify(evidence)])
-      }
-      if (params.review) {
-        const report = await params.review.inspect(pollRes.outputs.clean1080Key, [...references], pollRes.frameMetrics, submitted.jobId)
-        const frames = 'frame_count' in templateInfo.metadata ? templateInfo.metadata.frame_count : 0
-        const reason = rejectReason(report, params.review.limits, references, frames)
-        if (reason) {
-          if (benchmark || take === 2 || reason === 'coverage') throw Error('QA rejection: ' + reason)
-          continue
-        }
-      }
-
-      // Stage 3: postprocessing (80 -> 92)
-      await executor.transaction(tx =>
-        transitionRenderInTx(tx, {
-          renderId,
-          to: 'postprocessing',
-          stage: 'postprocessing',
-          progress: 86,
-          message: benchmark ? 'Finalizing 480p benchmark' : 'Finalizing preview and clean 1080p masters',
-        }),
-      )
-
-      // Stage 4: moderating (92 -> 97)
-      await executor.transaction(tx =>
-        transitionRenderInTx(tx, {
-          renderId,
-          to: 'moderating',
-          stage: 'moderating',
-          progress: 95,
-          message: 'Running safety checks',
-        }),
-      )
-
-      // Stage 5: ready (100) + captureHold + outputs + notification + referral reward
-      await finalizeRenderSuccess({
-        executor,
-        renderId,
-        benchmark: Boolean(benchmark),
-        checkConsent: Boolean(params.hosted) || provider.name !== 'mock',
-        references,
-        provider: provider.name,
-        callKey,
-        outputs: pollRes.outputs,
-        costUsd: benchmark ? undefined : pollRes.costUsd,
-      })
-      return { status: 'ready' }
     }
-    throw Error('Retakes exhausted')
+
+    // Stage 3: postprocessing (80 -> 92)
+    await executor.transaction(tx =>
+      transitionRenderInTx(tx, {
+        renderId,
+        to: 'postprocessing',
+        stage: 'postprocessing',
+        progress: 86,
+        message: benchmark
+          ? 'Finalizing 480p benchmark'
+          : multiShot
+            ? `Assembling ${acceptedShots.length} shots into final masters`
+            : 'Finalizing preview and clean 1080p masters',
+        data: multiShot
+          ? {
+              shots: acceptedShots.map(s => ({ shot: s.shot, take: s.take, jobId: s.jobId })),
+            }
+          : undefined,
+      }),
+    )
+
+    const finalOutputs = multiShot
+      ? await assembleSwappedShots({
+          renderId,
+          shots: acceptedShots,
+          targets: {
+            preview720Key: renderPreview720Key(renderId),
+            clean1080Key: renderClean1080Key(renderId),
+            posterKey: renderPosterKey(renderId),
+          },
+          customAssemble: params.hosted?.assemble,
+          storage,
+          providerName: provider.name,
+        })
+      : acceptedShots[0].outputs
+
+    const knownShotCosts = acceptedShots
+      .map(s => s.costUsd)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    const totalSwapCost = benchmark
+      ? undefined
+      : knownShotCosts.length === acceptedShots.length
+        ? knownShotCosts.reduce((sum, v) => sum + v, 0)
+        : undefined
+
+    // Stage 4: moderating (92 -> 97)
+    await executor.transaction(tx =>
+      transitionRenderInTx(tx, {
+        renderId,
+        to: 'moderating',
+        stage: 'moderating',
+        progress: 95,
+        message: 'Running safety checks',
+      }),
+    )
+
+    // Stage 5: ready (100) + captureHold + outputs + notification + referral reward
+    await finalizeRenderSuccess({
+      executor,
+      renderId,
+      benchmark: Boolean(benchmark),
+      checkConsent: Boolean(params.hosted) || provider.name !== 'mock',
+      references,
+      provider: provider.name,
+      callKey: acceptedShots[acceptedShots.length - 1].callKey,
+      shotCallKeys: multiShot ? acceptedShots.map(s => s.callKey) : undefined,
+      outputs: finalOutputs,
+      costUsd: totalSwapCost,
+    })
+    return { status: 'ready' }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     await finalizeRenderFailure({

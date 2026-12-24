@@ -13,6 +13,7 @@ import { reconcilePendingProviderCalls } from '@/lib/server/renders/recovery'
 import {
   insertNotification,
   recordAnalyticsEvent,
+  restoreFreeTrialInTx,
   transitionRenderInTx,
   type RenderStatus,
 } from '@/lib/server/renders/state-machine'
@@ -316,14 +317,23 @@ export async function deleteOrCancelRender(params: {
         refunded = true
       }
 
+      let freeTrialRestored = false
+      if (!refunded && Number(row.peaches_cost) === 0 && !row.peaches_refunded) {
+        freeTrialRestored = await restoreFreeTrialInTx(tx, {
+          userId: row.user_id,
+          renderId: row.id,
+        })
+      }
+
       await transitionRenderInTx(tx, {
         renderId: row.id,
         to: 'canceled',
         stage: 'canceled',
         progress: 0,
         message: 'Canceled by user while queued',
-        peachesRefunded: refunded,
+        peachesRefunded: refunded || freeTrialRestored,
         refundLedgerId,
+        data: freeTrialRestored ? { freeTrialRestored: true } : undefined,
       })
 
       if (refunded && row.peaches_cost > 0) {
@@ -334,8 +344,16 @@ export async function deleteOrCancelRender(params: {
           body: `${row.peaches_cost} Peaches were returned to your balance.`,
           href: `/jobs/${row.id}`,
         })
+      } else if (freeTrialRestored) {
+        await insertNotification(tx, {
+          userId: row.user_id,
+          type: 'refund',
+          title: 'Render canceled · Free trial restored',
+          body: 'Your free trial render was restored so you can try again.',
+          href: `/jobs/${row.id}`,
+        })
       }
-      return { action: 'canceled' as const, renderId: row.id, refunded }
+      return { action: 'canceled' as const, renderId: row.id, refunded, freeTrialRestored }
     }
 
     if (row.status === 'ready' || row.status === 'failed' || row.status === 'canceled') {
