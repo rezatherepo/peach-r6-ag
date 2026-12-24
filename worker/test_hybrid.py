@@ -274,3 +274,36 @@ def test_worker_v2_expression_restorer_region_mask_and_film_grade(tmp_path):
     )
     assert res["preview_720_key"] == "p720.mp4"
     assert len(captured_slots) == 1 and len(captured_slots[0][0]) == 2
+
+
+
+def test_associate_overlapping_trio_and_ambiguity():
+    import numpy as np
+    import pytest
+    from types import SimpleNamespace
+    from frame_quality import _associate
+
+    def make_face(cx: float, cy: float):
+        return SimpleNamespace(
+            kps=np.array([[cx - 20, cy - 20], [cx + 20, cy - 20], [cx, cy]], dtype=float),
+            bbox=np.array([cx - 40, cy - 50, cx + 40, cy + 50], dtype=float),
+        )
+
+    m0 = np.zeros((200, 300), dtype=np.uint8)
+    m1 = np.zeros((200, 300), dtype=np.uint8)
+    m2 = np.zeros((200, 300), dtype=np.uint8)
+    # Dilated overlapping actor masks where face_1's nose lies in the overlap of m0 and m1
+    m0[20:160, 10:150] = 1
+    m1[20:160, 110:210] = 1
+    m2[20:160, 190:290] = 1
+
+    f0 = make_face(70, 90)
+    f1 = make_face(145, 90)  # inside BOTH m0 and m1
+    f2 = make_face(245, 90)
+
+    # Shuffled detection order still maps cleanly back to [f0, f1, f2]
+    assert _associate([f2, f0, f1], [m0, m1, m2]) == [f0, f1, f2]
+
+    # Completely symmetric ambiguity (identical faces/masks) still raises Ambiguous QA slot
+    with pytest.raises(ValueError, match="Ambiguous QA slot"):
+        _associate([make_face(70, 90), make_face(70, 90)], [m0.copy(), m0.copy()])

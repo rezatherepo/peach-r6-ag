@@ -1,5 +1,6 @@
 """Per-slot measurements only. No images or embeddings leave the worker."""
 from contextlib import ExitStack
+from itertools import permutations
 from pathlib import Path
 
 import cv2
@@ -16,7 +17,12 @@ def _read(cap):
 def _associate(faces, masks):
     if len(faces) != len(masks):
         raise ValueError("Unexpected QA face count")
+    n = len(masks)
+    if n == 0:
+        return []
+
     ordered = []
+    fast_ok = True
     for mask in masks:
         matches = []
         for i, face in enumerate(faces):
@@ -24,9 +30,51 @@ def _associate(faces, masks):
             if 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]:
                 matches.append(i)
         if len(matches) != 1 or matches[0] in ordered:
-            raise ValueError("Ambiguous QA slot")
+            fast_ok = False
+            break
         ordered.append(matches[0])
-    return [faces[i] for i in ordered]
+    if fast_ok:
+        return [faces[i] for i in ordered]
+
+    # Overlapping dilated masks (Duo/Trio): score each (mask, face) pair and require a unique winner.
+    h, w = masks[0].shape[:2]
+    diag = float(np.hypot(w, h)) or 1.0
+    centroids = []
+    for mask in masks:
+        ys, xs = np.nonzero(mask)
+        centroids.append((float(xs.mean()), float(ys.mean())) if len(xs) else None)
+
+    scores = np.zeros((n, n), dtype=float)
+    valid = np.zeros((n, n), dtype=bool)
+    for m_idx, mask in enumerate(masks):
+        cent = centroids[m_idx]
+        for f_idx, face in enumerate(faces):
+            nx, ny = np.rint(face.kps[2]).astype(int)
+            nose_in = 0 <= ny < h and 0 <= nx < w and bool(mask[ny, nx])
+            x1, y1, x2, y2 = np.rint(face.bbox).astype(int)
+            x1c, y1c = max(0, x1), max(0, y1)
+            x2c, y2c = min(w, x2), min(h, y2)
+            bbox_cov = float(mask[y1c:y2c, x1c:x2c].mean()) if x2c > x1c and y2c > y1c else 0.0
+            dist_term = 0.0
+            if cent is not None:
+                dist = float(np.hypot(float(face.kps[2][0]) - cent[0], float(face.kps[2][1]) - cent[1]))
+                dist_term = 0.5 / (1.0 + dist / diag)
+            if nose_in or bbox_cov > 0.05:
+                valid[m_idx, f_idx] = True
+            scores[m_idx, f_idx] = (2.0 if nose_in else 0.0) + bbox_cov + dist_term
+
+    ranked = []
+    for perm in permutations(range(n)):
+        if all(valid[m_idx, f_idx] for m_idx, f_idx in enumerate(perm)):
+            total = sum(float(scores[m_idx, f_idx]) for m_idx, f_idx in enumerate(perm))
+            ranked.append((total, perm))
+
+    if not ranked:
+        raise ValueError("Ambiguous QA slot")
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if len(ranked) > 1 and abs(ranked[0][0] - ranked[1][0]) < 1e-6:
+        raise ValueError("Ambiguous QA slot")
+    return [faces[i] for i in ranked[0][1]]
 
 
 def _features(face, image):
