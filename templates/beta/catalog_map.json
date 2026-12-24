@@ -19,6 +19,55 @@
       "templateSlug": "beta-trio",
       "cast": "Trio",
       "actorCount": 3,
+      "availableDurations": ["5s", "8s"],
+      "defaultDuration": "5s"
+    },
+    "last-light": {
+      "templateSlug": "beta-last-light",
+      "cast": "Solo",
+      "actorCount": 1,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    },
+    "after-hours": {
+      "templateSlug": "beta-after-hours",
+      "cast": "Solo",
+      "actorCount": 1,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    },
+    "slow-morning": {
+      "templateSlug": "beta-slow-morning",
+      "cast": "Solo",
+      "actorCount": 1,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    },
+    "the-study": {
+      "templateSlug": "beta-the-study",
+      "cast": "Solo",
+      "actorCount": 1,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    },
+    "blue-hour": {
+      "templateSlug": "beta-blue-hour",
+      "cast": "Solo",
+      "actorCount": 1,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    },
+    "in-good-company": {
+      "templateSlug": "beta-in-good-company",
+      "cast": "Duo",
+      "actorCount": 2,
+      "availableDurations": ["5s"],
+      "defaultDuration": "5s"
+    },
+    "good-company": {
+      "templateSlug": "beta-good-company",
+      "cast": "Trio",
+      "actorCount": 3,
       "availableDurations": ["5s"],
       "defaultDuration": "5s"
     }
