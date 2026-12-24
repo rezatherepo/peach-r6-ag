@@ -64,7 +64,7 @@ node --conditions=react-server --import tsx scripts/benchmark-report.ts $env:PEA
 
 The report returns ten observations and worst-case measurements across all 193 frames. It leaves cost per accepted clip unknown for pending calls, missing prices, unfinished renders or zero acceptances. The metric covers provider spend in the supplied cohort. It excludes storage, egress and reviewer labor (lib/server/renders/benchmark.ts:7-45).
 
-Use the ten frames for diagnostic review. For calibration, label authorized matched and mismatched faces, motion defects, and frozen expressions. Split by identity into calibration and validation sets. Select provisional cutoffs on the first set, then measure missed identity switches and false rejections on the independent set. A single passing clip cannot establish production thresholds. Report both the underlying samples and the full-frame gate result.
+Use the ten frames for diagnostic review. For calibration, label authorized matched and mismatched faces, motion defects, and frozen expressions. Split by identity into calibration and validation sets. Select provisional cutoffs on the first set, then measure missed identity switches and false rejections on the independent set. A single passing clip cannot establish production thresholds. Report both the underlying samples and the full-frame gate result. See [docs/plan/QA-CALIBRATION.md](QA-CALIBRATION.md) for the Gap #2 offline calibration study, matched-negative validation, and provisional `PEACH_QA_LIMITS` recommendation.
 
 ## Remaining work in owner order
 
