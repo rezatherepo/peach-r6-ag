@@ -153,18 +153,23 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect((await invoke('runpod')).status).toBe(401)
   })
 
-  it('serves 5s only and rejects 8s before creating a render or hold', async () => {
+  it('serves 5s only for fail_haze 8s scenes and rejects 8s before creating a render or hold', async () => {
     route.executor.mockReturnValue(executor)
     route.user = await makeUser(db)
-    const photo = await makeReadyPhoto(db, route.user)
+    const p1 = await makeReadyPhoto(db, route.user)
+    const p2 = await makeReadyPhoto(db, route.user)
+    const p3 = await makeReadyPhoto(db, route.user)
     await db.query('update public.profiles set free_trial_used = true where id=$1', [route.user])
     await grantPurchase(executor, { userId: route.user, amount: 1000, label: 'pack', providerPaymentId: randomUUID() })
-    const detail = await sceneGet(new NextRequest('http://localhost/api/scenes/soft-focus'),
+    const soloDetail = await sceneGet(new NextRequest('http://localhost/api/scenes/soft-focus'),
       { params: Promise.resolve({ slug: 'soft-focus' }) })
+    expect((await soloDetail.json()).template.availableDurations).toEqual(['5s', '8s'])
+    const detail = await sceneGet(new NextRequest('http://localhost/api/scenes/holiday-at-home'),
+      { params: Promise.resolve({ slug: 'holiday-at-home' }) })
     expect((await detail.json()).template.availableDurations).toEqual(['5s'])
     const response = await renderPost(new NextRequest('http://localhost/api/renders', {
-      method: 'POST', body: JSON.stringify({ source: 'scene', sceneSlug: 'soft-focus', durationSeconds: 8,
-        quality: '720p', photoIds: [photo], emailMeWhenReady: false, idempotencyKey: randomUUID() }),
+      method: 'POST', body: JSON.stringify({ source: 'scene', sceneSlug: 'holiday-at-home', durationSeconds: 8,
+        quality: '720p', photoIds: [p1, p2, p3], emailMeWhenReady: false, idempotencyKey: randomUUID() }),
     }))
     expect(response.status).toBe(409)
     expect((await response.json()).code).toBe('TEMPLATE_UNAVAILABLE')
@@ -411,8 +416,16 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect(solo5.metadata.actor_count).toBe(1)
     expect(solo5.maskKeys).toEqual(['templates/beta-explicit-solo/5s/masks/actor_1.mp4'])
 
-    await expect(resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 8 }))
-      .rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
+    const solo8 = await resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 8 })
+    expect(solo8.templateSlug).toBe('beta-explicit-solo')
+    expect(solo8.duration).toBe('8s')
+    expect(solo8.metadata.frame_count).toBe(193)
+
+    const duo8 = await resolveTemplateForScene({ sceneSlug: 'somewhere-together', durationSeconds: 8 })
+    expect(duo8.templateSlug).toBe('beta-duo')
+    expect(duo8.duration).toBe('8s')
+    expect(duo8.metadata.actor_count).toBe(2)
+    expect(duo8.metadata.frame_count).toBe(193)
 
     const trio = await resolveTemplateForScene({ sceneSlug: 'holiday-at-home', durationSeconds: 5 })
     expect(trio.templateSlug).toBe('beta-trio')
@@ -420,11 +433,11 @@ describe('Phase 7 render system (PGLite + MockSwapProvider)', () => {
     expect(trio.maskKeys).toHaveLength(3)
 
     await expect(
-      resolveTemplateForScene({ sceneSlug: 'last-light', durationSeconds: 5 }),
-    ).rejects.toBeInstanceOf(TemplateUnavailableError)
+      resolveTemplateForScene({ sceneSlug: 'holiday-at-home', durationSeconds: 8 }),
+    ).rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
 
     await expect(
-      resolveTemplateForScene({ sceneSlug: 'somewhere-together', durationSeconds: 8 }),
+      resolveTemplateForScene({ sceneSlug: 'last-light', durationSeconds: 5 }),
     ).rejects.toBeInstanceOf(TemplateUnavailableError)
   })
 

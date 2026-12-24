@@ -147,9 +147,11 @@ describe('Gap #3b independent shot retakes, 8s multi-shot assembly, fail_haze ga
   })
 
   it('keeps curated 8s fail_haze templates strictly gated while allowing hosted 8s multi-shot selective retakes and assembly', async () => {
-    // 1. Curated 8s template remains gated (fail_haze)
+    // 1. Approved 8s solo resolves cleanly while gated fail_haze 8s trio stays blocked
+    const solo8 = await resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 8 })
+    expect(solo8.metadata.frame_count).toBe(193)
     await expect(
-      resolveTemplateForScene({ sceneSlug: 'soft-focus', durationSeconds: 8 }),
+      resolveTemplateForScene({ sceneSlug: 'holiday-at-home', durationSeconds: 8 }),
     ).rejects.toMatchObject({ status: 409, code: 'TEMPLATE_UNAVAILABLE' })
 
     // 2. Hosted 8s multi-shot render (2 x 4s shots = 97 frames each)
