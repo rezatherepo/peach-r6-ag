@@ -196,3 +196,33 @@ def test_frame_reject_reason_matches_quality_ts_boundaries_and_precedence():
     assert frame_reject_reason({**base, "flicker": 2.0, "seam": 2.0, "expressionRetention": 0.0}, limits) == "motion"
     assert frame_reject_reason({**base, "seam": 2.0, "expressionRetention": 0.0}, limits) == "boundary"
     assert EXPRESSION_MIN_MOTION == pytest.approx(0.05)
+
+
+def test_multi_identity_calibration_and_validation_aggregation():
+    arrs_cal_1, _, wrong_emb = _synthetic_intermediates(12)
+    arrs_cal_2, _, _ = _synthetic_intermediates(12)
+    arrs_val_1, _, _ = _synthetic_intermediates(12)
+
+    cross_emb = np.zeros(512, dtype=np.float32)
+    cross_emb[5] = 1.0
+
+    cal_pos: list[dict] = []
+    cal_negs: dict[str, list[dict]] = {}
+    for arrs in (arrs_cal_1, arrs_cal_2):
+        pos = compute_metrics_from_intermediates(
+            arrs["crops"], arrs["target_points"], arrs["source_points"],
+            arrs["target_embs"], arrs["orig_embs"], arrs["ref_emb"],
+            arrs["inner_means"], arrs["outer_means"],
+        )
+        cal_pos.extend(pos)
+        negs = generate_negative_sets(arrs, wrong_ref_emb=wrong_emb, cross_identity_emb=cross_emb)
+        for k, v in negs.items():
+            cal_negs.setdefault(k, []).extend(v)
+
+    candidate, _ = select_provisional_cutoffs(cal_pos, cal_negs, DEFAULT_CURRENT_LIMITS)
+    val_pos = compute_metrics_from_intermediates(
+        arrs_val_1["crops"], arrs_val_1["target_points"], arrs_val_1["source_points"],
+        arrs_val_1["target_embs"], arrs_val_1["orig_embs"], arrs_val_1["ref_emb"],
+        arrs_val_1["inner_means"], arrs_val_1["outer_means"],
+    )
+    assert evaluate_clip_gate(val_pos, candidate)["rejected_frames"] == 0

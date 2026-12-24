@@ -291,24 +291,41 @@ def main() -> int:
         clip_arrays[clip["id"]] = arrs
         cache_hits[clip["id"]] = hit
 
-    # Check whether calibration and validation clips share the same target reference identity
-    ref_a = clip_arrays["A"]["ref_emb"]
-    ref_b = clip_arrays["B"]["ref_emb"]
+    # Compute mean original actor embedding + normalized reference per clip for dynamic cross-identity matching
+    mean_orig_by_id: dict[str, np.ndarray] = {}
+    ref_by_id: dict[str, np.ndarray] = {}
+    for cid, arrs in clip_arrays.items():
+        ref_by_id[cid] = arrs["ref_emb"]
+        m_orig = arrs["orig_embs"].mean(axis=0)
+        mean_orig_by_id[cid] = m_orig / max(1e-8, float(np.linalg.norm(m_orig)))
+
+    def pick_cross_identity(cid: str) -> np.ndarray:
+        my_ref = ref_by_id[cid]
+        for other_id, other_ref in ref_by_id.items():
+            if other_id != cid and float(np.clip(np.dot(my_ref, other_ref), -1.0, 1.0)) <= 0.85:
+                return other_ref
+        for other_id, other_orig in mean_orig_by_id.items():
+            if other_id != cid:
+                return other_orig
+        return mean_orig_by_id[cid]
+
+    cal_clips = [c for c in manifest["clips"] if c.get("split") == "calibration"]
+    val_clips = [c for c in manifest["clips"] if c.get("split") == "validation"]
+    if not cal_clips or not val_clips:
+        raise ValueError("Manifest must contain at least one 'calibration' clip and one 'validation' clip.")
+
+    ref_a = ref_by_id[cal_clips[0]["id"]]
+    ref_b = ref_by_id[val_clips[0]["id"]]
     ref_ab_cosine = float(np.clip(np.dot(ref_a, ref_b), -1.0, 1.0))
-    same_target_identity = ref_ab_cosine > 0.95
+    distinct_identities = 0
+    seen_refs: list[np.ndarray] = []
+    for r in ref_by_id.values():
+        if all(float(np.clip(np.dot(r, prev), -1.0, 1.0)) <= 0.90 for prev in seen_refs):
+            seen_refs.append(r)
+    distinct_identities = len(seen_refs)
+    same_target_identity = distinct_identities < 2
 
-    # Cross-identity negative embedding: if A and B use distinct target refs, use the other clip's ref;
-    # if they share the same synthetic target photo across different template actors, use the OTHER
-    # clip's mean unswapped template-actor embedding so N1_cross_identity tests an independent real identity.
-    mean_orig_a = clip_arrays["A"]["orig_embs"].mean(axis=0)
-    mean_orig_a = mean_orig_a / max(1e-8, float(np.linalg.norm(mean_orig_a)))
-    mean_orig_b = clip_arrays["B"]["orig_embs"].mean(axis=0)
-    mean_orig_b = mean_orig_b / max(1e-8, float(np.linalg.norm(mean_orig_b)))
-
-    cross_emb_for = {
-        "A": mean_orig_b if same_target_identity else ref_b,
-        "B": mean_orig_a if same_target_identity else ref_a,
-    }
+    cross_emb_for = {cid: pick_cross_identity(cid) for cid in clip_arrays}
 
     # Compute positives & negatives for every clip
     per_clip_series: dict[str, dict[str, list[dict[str, float | int]]]] = {}
@@ -337,13 +354,18 @@ def main() -> int:
         negs = generate_negative_sets(arrs, wrong_ref_emb=wrong_ref_emb, cross_identity_emb=cross_emb_for[cid])
         per_clip_series[cid] = {"positive": pos, **negs}
 
-    # Select candidate limits STRICTLY on calibration split (clip A)
-    cal_clip = next(c for c in manifest["clips"] if c["split"] == "calibration")
-    val_clip = next(c for c in manifest["clips"] if c["split"] == "validation")
-    cal_series = per_clip_series[cal_clip["id"]]
-    cal_negs = {k: v for k, v in cal_series.items() if k != "positive"}
+    # Select candidate limits STRICTLY across all calibration-split clips combined
+    cal_positive_all: list[dict[str, float | int]] = []
+    cal_negatives_all: dict[str, list[dict[str, float | int]]] = {}
+    for cal_clip in cal_clips:
+        cal_series = per_clip_series[cal_clip["id"]]
+        cal_positive_all.extend(cal_series["positive"])
+        for k, v in cal_series.items():
+            if k != "positive":
+                cal_negatives_all.setdefault(k, []).extend(v)
+
     candidate_limits, selection_rationale = select_provisional_cutoffs(
-        cal_series["positive"], cal_negs, current_limits=current_limits
+        cal_positive_all, cal_negatives_all, current_limits=current_limits
     )
 
     # Evaluate distributions and gates under BOTH current and candidate limits for every clip & series
@@ -370,13 +392,22 @@ def main() -> int:
             "series": series_report,
         }
 
-    # Validation summary & recommendation
-    val_rep = clips_report[val_clip["id"]]["series"]
-    val_pos_false_rejects_cand = val_rep["positive"]["under_candidate"]["rejected_frames"]
-    val_pos_false_rejects_cur = val_rep["positive"]["under_current"]["rejected_frames"]
-    val_neg_names = [k for k in val_rep.keys() if k != "positive"]
-    val_neg_caught_cur = sum(1 for k in val_neg_names if not val_rep[k]["under_current"]["clip_passed"])
-    val_neg_caught_cand = sum(1 for k in val_neg_names if not val_rep[k]["under_candidate"]["clip_passed"])
+    # Validation summary & recommendation across ALL held-out validation clips combined
+    val_pos_false_rejects_cur = sum(
+        clips_report[c["id"]]["series"]["positive"]["under_current"]["rejected_frames"] for c in val_clips
+    )
+    val_pos_false_rejects_cand = sum(
+        clips_report[c["id"]]["series"]["positive"]["under_candidate"]["rejected_frames"] for c in val_clips
+    )
+    sample_val_rep = clips_report[val_clips[0]["id"]]["series"]
+    val_neg_names = [k for k in sample_val_rep.keys() if k != "positive"]
+    val_neg_total = len(val_neg_names) * len(val_clips)
+    val_neg_caught_cur = sum(
+        1 for c in val_clips for k in val_neg_names if not clips_report[c["id"]]["series"][k]["under_current"]["clip_passed"]
+    )
+    val_neg_caught_cand = sum(
+        1 for c in val_clips for k in val_neg_names if not clips_report[c["id"]]["series"][k]["under_candidate"]["clip_passed"]
+    )
 
     if val_pos_false_rejects_cand == 0 and val_neg_caught_cand > val_neg_caught_cur:
         recommendation = "tighten"
@@ -390,33 +421,36 @@ def main() -> int:
         "manifest": args.manifest,
         "jobs": args.jobs,
         "max_frames": args.max_frames,
+        "clip_count": len(manifest["clips"]),
+        "distinct_identities": distinct_identities,
         "identity_overlap_check": {
             "cos_ref_A_ref_B": round(ref_ab_cosine, 6),
             "same_target_identity": same_target_identity,
-            "cross_identity_source": "other_clip_mean_template_actor_embedding" if same_target_identity else "other_clip_ref_embedding",
+            "distinct_identities": distinct_identities,
+            "cross_identity_source": "other_clip_ref_embedding" if not same_target_identity else "other_clip_mean_template_actor_embedding",
             "note": (
-                "Clips A and B share the same synthetic target portrait across two distinct template-actor/scene/resolution domains; "
-                "N1_wrong_ref_C tests against independent Identity C (sample-portrait.jpg) and N1_cross_identity tests against the other clip's distinct template actor."
-                if same_target_identity
-                else "Clips A and B use distinct target identities."
+                f"Evaluated across {len(manifest['clips'])} clips sharing {distinct_identities} distinct target identity embeddings."
+                if not same_target_identity
+                else "Clips share fewer than 2 distinct target identities; N1_cross_identity uses distinct template actor embeddings."
             ),
         },
         "current_limits": current_limits,
         "candidate_limits": candidate_limits,
         "selection_rationale": selection_rationale,
         "validation_summary": {
-            "validation_clip_id": val_clip["id"],
+            "validation_clip_id": val_clips[0]["id"] if len(val_clips) == 1 else [c["id"] for c in val_clips],
+            "validation_clips": len(val_clips),
             "positive_false_reject_frames_current": val_pos_false_rejects_cur,
             "positive_false_reject_frames_candidate": val_pos_false_rejects_cand,
-            "negatives_total": len(val_neg_names),
+            "negatives_total": val_neg_total,
             "negatives_rejected_current": val_neg_caught_cur,
             "negatives_rejected_candidate": val_neg_caught_cand,
             "per_negative_validation": {
                 k: {
-                    "current_clip_reason": val_rep[k]["under_current"]["clip_reject_reason"],
-                    "current_frame_detect_rate": val_rep[k]["under_current"]["rejected_rate"],
-                    "candidate_clip_reason": val_rep[k]["under_candidate"]["clip_reject_reason"],
-                    "candidate_frame_detect_rate": val_rep[k]["under_candidate"]["rejected_rate"],
+                    "current_clip_reason": sample_val_rep[k]["under_current"]["clip_reject_reason"],
+                    "current_frame_detect_rate": sample_val_rep[k]["under_current"]["rejected_rate"],
+                    "candidate_clip_reason": sample_val_rep[k]["under_candidate"]["clip_reject_reason"],
+                    "candidate_frame_detect_rate": sample_val_rep[k]["under_candidate"]["rejected_rate"],
                 }
                 for k in val_neg_names
             },
