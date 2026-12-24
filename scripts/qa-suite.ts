@@ -530,7 +530,8 @@ function buildRemainingGaps(params: {
     has('NOWPAYMENTS_API_KEY') &&
     has('NOWPAYMENTS_IPN_SECRET') &&
     (has('CRYPTO_PAYOUT_ADDRESS_USDT_TRC20') || has('CRYPTO_PAYOUT_ADDRESS_USDC_ERC20') || has('CRYPTO_PAYOUT_ADDRESS_ETH'))
-  const hasSogni = has('SOGNI_API_KEY') || has('SOGNI_USERNAME')
+  const hasSpicy = has('SPICYAPI_KEY')
+  const hasFreeformLive = process.env.PEACH_ENABLE_FREEFORM_LIVE === 'true'
   const hasRunpodWebhook = has('RUNPOD_WEBHOOK_SECRET') || has('PROVIDER_WEBHOOK_SECRET')
   const hasR2 =
     has('R2_ACCOUNT_ID') &&
@@ -559,14 +560,12 @@ function buildRemainingGaps(params: {
       action: 'Collect >=10 authorized diverse identities (varied skin tones, lighting, yaw angles, Solo/Duo/Trio) + real failed takes and re-run scripts/qa-calibrate.py.',
     },
     {
-      id: 'GAP-SOGNI-LIVE',
-      area: 'Live Sogni Hosted Video Transport',
+      id: 'GAP-SPICY-FLAGSHIP-LIVE',
+      area: 'Live SpicyAPI Flagship & Freeform Generation',
       severity: 'MEDIUM',
-      status: hasSogni ? 'PARTIAL' : 'OPEN',
-      detail: hasSogni
-        ? 'Sogni credentials detected, but live wan3-uncensored / seedance-2-6-uncensored generation has not yet been benchmarked end-to-end.'
-        : 'Sogni credentials unset; wan3-uncensored and seedance-2-6-uncensored remain untested live (only SpicyAPI Wan 2.2 LoRA proved live).',
-      action: 'Configure Sogni API credentials and run a bounded A/B benchmark against SpicyAPI Wan 2.2.',
+      status: hasSpicy && hasFreeformLive ? 'PARTIAL' : 'OPEN',
+      detail: `SpicyAPI key=${hasSpicy ? 'set' : 'UNSET'}, PEACH_ENABLE_FREEFORM_LIVE=${hasFreeformLive ? 'true' : 'false'}. Seedance 2.5 Spicy, Wan 3.0 I2V/R2V, Wan 2.2 LoRA, Seedream 5.5 Still, Prompt Director, and Mode B routing are implemented and offline-verified, awaiting live GPU/API bake-off.`,
+      action: 'Enable PEACH_ENABLE_FREEFORM_LIVE=true after running bounded SpicyAPI flagship + RunPod FaceSwap v2 bake-offs.',
     },
     {
       id: 'GAP-MULTI-SLOT-GPU',
@@ -578,11 +577,11 @@ function buildRemainingGaps(params: {
     },
     {
       id: 'GAP-8S-TEMPLATES',
-      area: 'Curated 8s Beta Templates & 4s Worker Contract',
+      area: 'Curated 8s Beta Templates & Worker v2 Container Push',
       severity: 'MEDIUM',
       status: params.eightSecHazeCount > 0 ? 'OPEN' : 'READY',
-      detail: `${params.eightSecHazeCount} curated 8s templates carry acceptance=fail_haze and remain gated. Multi-shot 8s orchestration + selective retakes are implemented and tested on PGLite, while worker/faceswap_handler.py currently enforces 5s (121f) or 8s (193f) frame counts.`,
-      action: 'Author clean non-haze 8s master templates (removing SVI v2 PRO Segment 1 washout), or extend worker/faceswap_handler.py to accept 4s (97f) shots and rebuild the GHCR image.',
+      detail: `${params.eightSecHazeCount} curated 8s templates carry acceptance=fail_haze and remain gated. Multi-shot 8s orchestration + selective retakes and worker/faceswap_handler.py 4s (97f) support + live_portrait expression_restorer + bisenet_resnet_34 region mask + film_subtle are implemented and tested offline, awaiting Docker rebuild/push.`,
+      action: 'Push the updated FaceFusion v2 worker container image and author clean non-haze 8s master templates during the Phase 2 bake-off.',
     },
     {
       id: 'GAP-LIVE-PAYMENTS',
@@ -640,34 +639,34 @@ function buildVideoQualityRecommendations(): QualityRecommendation[] {
     {
       rank: 2,
       priority: 'P1',
-      title: 'Sogni wan3-uncensored vs seedance-2-6-uncensored quality-tier A/B bake-off',
-      expectedImpact: 'Major improvement in body/hand anatomical fidelity, skin micro-texture, and camera smoothness over 480p Wan 2.2 LoRA.',
-      effort: 'Half-day controlled benchmark ($2–$5 budget)',
-      nextStep: 'Register verified Sogni model IDs and compare 5-axis Gate 3 scores + costPerAcceptedClipUsd on /admin/spend.',
+      title: 'Run live SpicyAPI Flagship (Seedance 2.5 Spicy / Wan 3.0) vs undistilled RunPod Wan 2.2 Remix bake-off',
+      expectedImpact: 'Major improvement in body/hand anatomical fidelity, skin micro-texture, and camera smoothness over 480p Wan 2.2 LoRA while locking <$0.08 Preset unit cost.',
+      effort: 'Half-day controlled benchmark ($10–$15 budget)',
+      nextStep: 'Run paired blind bake-off across 15+ test prompts/scenes and compare 5-axis Gate 3 scores + costPerAcceptedClipUsd on /admin/spend.',
     },
     {
       rank: 3,
       priority: 'P1',
-      title: 'FaceFusion 3.7.1 vs 3.10 HyperSwap + CodeFormer/GFPGAN crop-enhancer bake-off',
-      expectedImpact: 'Sharper eyes/teeth, cleaner jaw/neck color blending, and reduced temporal softness at 1080p after Real-ESRGAN x2.',
-      effort: '1–2 days (worker Dockerfile branch + paired A/B inspection)',
-      nextStep: 'Benchmark against existing Clip A & B source footage using scripts/qa-calibrate.py + Gate 3 rubric.',
+      title: 'Build/push updated FaceFusion 3.7.1 v2 image (live_portrait + region mask + film_subtle) & sweep hyperswap_1b vs 1c',
+      expectedImpact: 'Sharper eye/mouth expression retention, cleaner jaw/neck color blending, and reduced synthetic plasticity at 1080p.',
+      effort: '1–2 hours once DOCKER_USERNAME / GHCR_TOKEN is supplied',
+      nextStep: 'Rebuild/push worker/Dockerfile.faceswap and compare hyperswap_1b_256 vs 1c_256 against Clip A & B using scripts/qa-calibrate.py + Gate 3 rubric.',
     },
     {
       rank: 4,
       priority: 'P1',
-      title: 'Mode B per-character LoRA / identity-conditioned generation for >35 deg yaw & occlusion',
-      expectedImpact: 'Eliminates 2D face-swap profile collapse, side-angle seam pop, and hair/hand occlusion artifacts on dynamic shots.',
-      effort: '3–5 days (short-lived LoRA training job + purge integration)',
-      nextStep: 'Route scenes with shot_rules.maxYawDegrees > 35 or heavy occlusion to Mode B while enforcing consent purge_after on LoRA weights.',
+      title: 'Verify Mode B Wan 2.2 Identity LoRA / Stand-In on >35 deg yaw & occlusion scenes',
+      expectedImpact: 'Eliminates 2D face-swap profile collapse, side-angle seam pop, and hair/hand occlusion artifacts on dynamic shots (routing ready in lib/providers/mode-b.ts).',
+      effort: 'Half-day live verification once LoRA weights are staged',
+      nextStep: 'Test scenes with shot_rules.maxYawDegrees > 35 through SpicyAPI Wan 2.2 LoRA while enforcing consent purge_after on LoRA weights.',
     },
     {
       rank: 5,
       priority: 'P2',
-      title: 'Automate Gate 2 template preparation (ffmpeg 24fps + InsightFace/mask authoring worker)',
-      expectedImpact: 'Cuts Gate 2 latency from minutes of manual CPU scripts to <30s automated GPU prep with deterministic 24fps/frame-count guarantees.',
-      effort: '2–3 days (pg-boss job + worker handler)',
-      nextStep: 'Move scripts/template-author.py into a worker stage that publishes directly to renders/<id>/prepared/ and opens a Gate 2 review row in /admin/reviews.',
+      title: 'Wire worker/author_handler.py Gate 2 GPU job end-to-end into /admin/reviews',
+      expectedImpact: 'Cuts Gate 2 template preparation from minutes of manual CPU scripts to <30s automated GPU prep with deterministic 24fps/frame-count guarantees.',
+      effort: 'Half-day live smoke once updated GPU image is pushed',
+      nextStep: 'Trigger handle_author_job on staging to generate 24fps metadata + actor masks into renders/<id>/prepared/ for /admin/reviews approval.',
     },
     {
       rank: 6,
