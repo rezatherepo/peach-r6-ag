@@ -179,11 +179,16 @@ def _default_swap_runner(
     cfg = defaults or {}
     v2_enabled = os.environ.get("PEACH_WORKER_REALISM_V2", "1") != "0"
     expression_restorer = bool(cfg.get("expression_restorer", v2_enabled))
-    expression_factor = int(cfg.get("expression_factor", 85))
+    expression_factor = int(cfg.get("expression_factor", 94))
     region_mask = bool(cfg.get("region_mask", v2_enabled))
     enhancer_model = str(cfg.get("enhancer_model", "gfpgan_1.4"))
     enhancer_blend = int(cfg.get("enhancer_blend", 70)) if cfg.get("enhancer_blend") is not None or v2_enabled else None
     swapper_weight = float(cfg.get("swapper_weight", 0.7)) if cfg.get("swapper_weight") is not None or v2_enabled else None
+    face_mask_blur = (
+        float(cfg["face_mask_blur"])
+        if cfg.get("face_mask_blur") is not None
+        else (0.35 if region_mask else None)
+    )
     post_grade = str(cfg.get("post_grade", "film_subtle")) if (cfg.get("post_grade") or v2_enabled) else None
 
     sr = swap(
@@ -201,6 +206,7 @@ def _default_swap_runner(
         enhancer_model=enhancer_model,
         enhancer_blend=enhancer_blend,
         swapper_weight=swapper_weight,
+        face_mask_blur=face_mask_blur,
         post_grade=post_grade,
     )
     return {
@@ -429,6 +435,10 @@ def handle_job(
 
 
 def handler(event: dict[str, Any]) -> dict[str, Any]:
+    if (event.get("input") or {}).get("action") == "author_template":
+        from author_handler import handle_author_job  # type: ignore
+
+        return handle_author_job(event)
     return handle_job(event)
 
 

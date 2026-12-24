@@ -421,7 +421,13 @@ def _composite_masked_swap(
             inner = cv2.erode(inner, kernel, iterations=2)
             inner = cv2.GaussianBlur(inner, (31, 31), 0)
             alpha = (inner.astype(np.float32) / 255.0)[..., None]
-            blended = sw_frame.astype(np.float32) * alpha + base.astype(np.float32) * (1.0 - alpha)
+            sw_f = sw_frame.astype(np.float32)
+            base_f = base.astype(np.float32)
+            ring = (inner > 8) & (inner < 240)
+            if np.any(ring):
+                delta = np.clip(base_f[ring].mean(axis=0) - sw_f[ring].mean(axis=0), -8.0, 8.0)
+                sw_f = sw_f + delta
+            blended = sw_f * alpha + base_f * (1.0 - alpha)
             cv2.imwrite(str(frame_file), np.clip(blended, 0, 255).astype(np.uint8))
     finally:
         cap_sw.release()

@@ -84,3 +84,73 @@ def test_author_handler_rejects_mismatched_mask_urls() -> None:
     )
     assert res["status"] == "failed"
     assert "maskPutUrls" in res["error"]
+
+
+def test_handler_dispatches_author_template_action_cleanly(tmp_path: Path) -> None:
+    import sys
+    worker_dir = str(Path(__file__).resolve().parent)
+    if worker_dir not in sys.path:
+        sys.path.insert(0, worker_dir)
+    from faceswap_handler import handler
+
+    res = handler(
+        {
+            "input": {
+                "action": "author_template",
+                "templateSlug": "",
+                "actorCount": 1,
+                "templateVideoUrl": "https://r2.example/v.mp4",
+                "metadataPutUrl": "https://r2.example/m.json",
+                "maskPutUrls": ["https://r2.example/m1.mp4"],
+            }
+        }
+    )
+    assert res["status"] == "failed"
+    assert "templateSlug" in res["error"]
+
+
+def test_author_handler_auto_attaches_shot_rules_and_acceptance(tmp_path: Path) -> None:
+    written_meta: list[dict] = []
+
+    def fake_dl(_url: str, dest: Path) -> int:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"mp4")
+        return 3
+
+    def fake_author(_video: Path, _ac: int, out_dir: Path, **_kw):
+        (out_dir / "masks").mkdir(parents=True, exist_ok=True)
+        (out_dir / "masks" / "actor_1.mp4").write_bytes(b"mask1")
+        return {
+            "width": 720,
+            "height": 1280,
+            "fps": 24,
+            "frame_count": 121,
+            "actor_count": 1,
+            "authoring_warnings": [],
+            "actors": [{"actor_id": "actor_1"}],
+        }
+
+    def fake_ul(url: str, src: Path, _ct: str) -> int:
+        if url.endswith("metadata.json"):
+            written_meta.append(json.loads(src.read_text(encoding="utf-8")))
+        return src.stat().st_size
+
+    res = handle_author_job(
+        {
+            "input": {
+                "templateSlug": "solo-8s-test",
+                "actorCount": 1,
+                "templateVideoUrl": "https://r2.example/v.mp4",
+                "metadataPutUrl": "https://r2.example/metadata.json",
+                "maskPutUrls": ["https://r2.example/actor_1.mp4"],
+                "maxYawDegrees": 22,
+            }
+        },
+        author_fn=fake_author,
+        downloader=fake_dl,
+        uploader=fake_ul,
+    )
+    assert res["status"] == "succeeded"
+    assert res["acceptance"]["status"] == "pass"
+    assert written_meta[0]["shot_rules"]["maxYawDegrees"] == 22
+    assert written_meta[0]["acceptance"]["status"] == "pass"
