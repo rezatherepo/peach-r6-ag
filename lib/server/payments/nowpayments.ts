@@ -147,7 +147,9 @@ export async function createCryptoOrderAndPayment(params: {
   )
   const orderId = inserted.rows[0].id
 
-  const baseApi = (params.apiUrl ?? env.NOWPAYMENTS_API_URL ?? 'https://api.nowpayments.io').replace(/\/+$/, '')
+  const baseApi = (params.apiUrl ?? env.NOWPAYMENTS_API_URL ?? 'https://api.nowpayments.io')
+    .replace(/\/+$/, '')
+    .replace(/\/v1$/i, '')
   const fetchFn = params.fetchFn ?? fetch
 
   try {

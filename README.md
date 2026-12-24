@@ -4,7 +4,7 @@ Turn one photo into a personalised video: pick a scene (or describe your own), a
 
 Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS v4**, **shadcn/ui (Base UI)**, **framer-motion**, **Supabase Postgres + RLS**, **Drizzle ORM**, **Cloudflare R2**, **pg-boss** and **RunPod Serverless (Wan 2.2)**.
 
-> **Status** — Supabase mode uses backend APIs for accounts, photos and render jobs. Demo mode retains local browser data. The hybrid path has passed local mock tests only. Read the [decision, test plan and release blockers](docs/plan/HYBRID-ALIGNMENT.md) before enabling live work.
+> **Status** — Supabase mode uses backend APIs for accounts, photos, consent, renders, and staff operations (`/admin`, `/admin/reviews`, `/admin/spend`). Demo mode retains local browser data. Track A (local/PGLite/pytest) and Track B (first live 480p benchmark + live `soft-focus` 720p/1080p RunPod swap) have passed on staging. Run `npm run qa:audit` for the full offline verification & remaining-gap diagnostic report, and see [`docs/plan/HYBRID-ALIGNMENT.md`](docs/plan/HYBRID-ALIGNMENT.md) for architecture and rollout status.
 
 ## Run locally
 
@@ -21,7 +21,8 @@ npm run dev -- -p 3110 # http://localhost:3110
 | `npm run dev` / `build` / `start` | Next.js dev server / production build / serve |
 | `npm run typecheck` | `tsc --noEmit` (strict) |
 | `npm run lint` | ESLint 9 flat config (`eslint-config-next` core-web-vitals + TypeScript) |
-| `npm test` | Vitest: pricing rules, scene catalog source, DB migration + RLS on PGLite |
+| `npm test` | Vitest: pricing rules, scene catalog, DB migrations/RLS, consent, crash recovery, provider resilience, review queue, shot retakes, spend dashboard, payments |
+| `npm run qa:audit` | Offline QA & gap/video-quality diagnostic suite (static gates, read-only DB/RLS/RunPod invariants, QA calibration parity -> `.qa/logs/qa-audit-report.{json,md}`) |
 | `npm run db:seed` | Idempotent catalog seed against `DATABASE_URL` (categories, 48 scenes, flags, flash campaign) |
 | `npm run db:generate` / `db:migrate` | Drizzle Kit (SQL in `supabase/migrations` stays the source of truth) |
 
@@ -51,17 +52,17 @@ Browser (Next.js) ──► /api/* route handlers ──► Supabase Postgres (R
 | `components/` | Shared UI (`peach-ui.tsx`, `photo-picker.tsx`, `growth-overlays.tsx`, `ui/*`) |
 | `lib/` | Demo and API contexts (`user-context`, `renders-context`, `photos-context`), catalog + pricing (`data.ts`, `pricing.ts`), `env.ts`, `flags.ts`, `analytics.ts`, `i18n.tsx` |
 | `lib/db/` | Drizzle schema, DB client, seed SQL builders |
-| `supabase/migrations/` | SQL migrations (0001–0008) |
-| `scripts/` | Catalog seed and pg-boss worker |
+| `supabase/migrations/` | SQL migrations (0001–0011) |
+| `scripts/` | Catalog seed, pg-boss worker, consent/review CLIs, QA calibration, `qa-suite.ts` |
 | `tests/` | Vitest unit + DB migration/RLS tests |
 | `docs/` | ADRs and schema docs |
 | `public/` | Icons, manifest, service worker |
 
 ## Release status
 
-The [backend checklist](BACKEND-CHECKLIST.md) tracks historical work. The current catalog maps three 5-second beta scenes. Live hosted generation, reviewer integration, verifier intake, calibration and GPU validation remain pending.
+Migrations `0001–0011` implement the core schema, Peaches ledger, metered `provider_calls`, verified `consent`/`consent_events` lifecycle with hourly R2 purge, security hardening, and leased `render_outbox` crash recovery. Three 5-second beta scenes (`soft-focus`, `somewhere-together`, `holiday-at-home`) ship with reviewed `shot_rules`; hazy `8s` beta templates stay gated until clean 8s assets pass QA while the 8s multi-shot hosted orchestration & selective retake pipeline is implemented and verified on PGLite.
 
-Apply migrations in order before starting the worker. Use `PIPELINE_MOCK=true` only for isolated demos. Live jobs need reviewed shot metadata, verified consent per slot, calibrated `PEACH_QA_LIMITS` and an independent reviewer. The isolated [staging benchmark](docs/plan/LIVE-BENCHMARK.md) registers hosted clients only for its designated render. See the [hybrid audit](docs/plan/HYBRID-ALIGNMENT.md) for the staged rollout.
+Apply migrations in order before starting the worker. Use `PIPELINE_MOCK=true` only for isolated demos. Live jobs require verified consent per slot (`scripts/consent.ts` or `/api/admin/consent`), calibrated `PEACH_QA_LIMITS` (see [`docs/plan/QA-CALIBRATION.md`](docs/plan/QA-CALIBRATION.md)), and operator review via `/admin/reviews` or `scripts/review.ts`. See [`docs/plan/LIVE-BENCHMARK.md`](docs/plan/LIVE-BENCHMARK.md) and [`docs/plan/HYBRID-ALIGNMENT.md`](docs/plan/HYBRID-ALIGNMENT.md) for operational checklists.
 
 ## Demo mode (no Supabase env)
 

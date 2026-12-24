@@ -1,6 +1,16 @@
-# Hybrid decision at 9509ffa
+# Hybrid decision & current implementation status
 
-This is the historical implementation audit through 4246c67. For subsequent client wiring, 8-second staging, migrations 0006–0009, verified consent intake/purge operations, and current Track B status, use the [live benchmark runbook](LIVE-BENCHMARK.md) and the [consent lifecycle runbook](../setup/consent-lifecycle.md).
+The baseline audit below captured the original design cut at `9509ffa` (`4246c67`). Subsequent sprints closed Gaps #1 through #7 across migrations `0001–0011` and proved Track B end-to-end on staging (accepted 480p benchmark render `a54b7871-3b9c-47ba-a197-fbddcacbd196` and live normal-user 720p/1080p `soft-focus` render `74a7973f-e453-4c27-8379-3dda1849da66`).
+
+Current operational runbooks:
+- [Live benchmark runbook](LIVE-BENCHMARK.md) & [QA calibration study](QA-CALIBRATION.md)
+- [Consent & legal lifecycle](../setup/consent-lifecycle.md) (Gap #5: staff API/CLI + hourly purge cron)
+- [Security audit](../security/AUDIT-2026-12-24.md) (Gap #6: RLS, private R2, webhooks, CSRF, headers)
+- [Crash recovery](../setup/crash-recovery.md) (Gap #7: leased outbox, reconciliation, in-flight swap resume)
+- [Provider hardening](../setup/provider-hardening.md) (Gap #1: RunPod/SpicyAPI transient retries & poll tolerance)
+- [Operator review queue](../setup/review-queue.md) (Gap #3a: `/admin/reviews` + staff decision API)
+- [Automated QA & diagnostic suite](../setup/qa-suite.md) (`npm run qa:audit`)
+- Gap #3b (independent per-shot retakes, 8s multi-shot assembly, failed free-trial restore) & Gap #4 (`/admin/spend` profitability dashboard) are shipped and covered by PGLite suites (`tests/server/shot-retakes.test.ts`, `tests/server/spend-dashboard.test.ts`). Curated `8s` beta templates with `fail_haze` remain strictly gated until clean 8s templates pass QA.
 
 No reconstruction. Retain route handlers, Postgres, R2 and pg-boss (app/api/renders/route.ts:1, docs/adr/0001-supabase-postgres-auth.md:1, docs/adr/0003-cloudflare-r2-storage.md:1, scripts/worker.ts:21-32). Target references below use C:/Users/Laptop Ache/Downloads/Self-Hosted-Video-Architecture.md:379-452. Sections 11 and 12 describe alternatives (227,313), section 13 controls (381). Historical evidence .qa/logs/24-track-b-phase7.log:13 covers Phase 7 only.
 

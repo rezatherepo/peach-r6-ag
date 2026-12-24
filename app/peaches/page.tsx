@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { ExternalLink } from 'lucide-react'
 import { track } from '@/lib/analytics'
 import { Navbar, Footer, PeachIcon } from '@/components/peach-ui'
 import { useUser } from '@/lib/user-context'
@@ -11,23 +12,32 @@ import { flags } from '@/lib/flags'
 import { useFocusTrap } from '@/lib/use-focus-trap'
 import { SignInRequired } from '@/components/sign-in-required'
 import {
+  fetchCheckoutCapabilities,
   fetchSupabaseFlashStatus,
   isSimulatedCheckoutAllowed,
+  submitCryptoCheckout,
+  submitStarsCheckout,
   submitSupabaseFlashClaim,
   SUPABASE_CHECKOUT_DISABLED_MESSAGE,
+  type CheckoutCapabilities,
 } from '@/lib/peaches-client'
 
 const plans = [
-  { name: 'Starter', price: 9.99, peaches: '1,200', features: ['Every scene', '8-second watermarked previews', 'One free trial'] },
-  { name: 'Studio', price: 29.99, peaches: '6,000', features: ['Clean 1080p and 15-second scenes', 'Priority queue'] },
-  { name: 'Pro', price: 49.99, peaches: '12,000', features: ['Everything in Studio', 'Early access to new scenes'] },
-]
+  { sku: 'starter', name: 'Starter', price: 9.99, peaches: '1,200', features: ['Every scene', '8-second watermarked previews', 'One free trial'] },
+  { sku: 'studio', name: 'Studio', price: 29.99, peaches: '6,000', features: ['Clean 1080p and 15-second scenes', 'Priority queue'] },
+  { sku: 'pro', name: 'Pro', price: 49.99, peaches: '12,000', features: ['Everything in Studio', 'Early access to new scenes'] },
+] as const
 
 const packs = [
-  { n: 500, p: 4.99 },
-  { n: 1200, p: 9.99 },
-  { n: 3000, p: 24.99 },
-]
+  { sku: 'pack_500', n: 500, p: 4.99 },
+  { sku: 'pack_1200', n: 1200, p: 9.99 },
+  { sku: 'pack_3000', n: 3000, p: 24.99 },
+] as const
+
+type LiveOrderState =
+  | { kind: 'stars'; orderId: string; invoiceUrl: string; stars: number }
+  | { kind: 'crypto'; orderId: string; paymentId: string; payAddress: string; payAmount: number; payCurrency: string; expiresAt: string | null }
+  | null
 
 function formatCountdown(targetMs: number): string {
   const remaining = Math.max(0, targetMs - Date.now())
@@ -40,7 +50,7 @@ function formatCountdown(targetMs: number): string {
 export default function PeachesPage() {
   const u = useUser()
   const isSupabase = u.mode === 'supabase'
-  const checkoutAllowed = isSimulatedCheckoutAllowed(u.mode)
+  const simulatedCheckoutAllowed = isSimulatedCheckoutAllowed(u.mode)
 
   const allowance = u.plan === 'Starter' ? 1200 : u.plan === 'Studio' ? 6000 : 12000
   const monthStart = new Date()
@@ -65,6 +75,12 @@ export default function PeachesPage() {
   const [flashClaiming, setFlashClaiming] = useState(false)
   const [flashError, setFlashError] = useState('')
   const [flashCountdown, setFlashCountdown] = useState('48:00:00')
+  const [capabilities, setCapabilities] = useState<CheckoutCapabilities>({
+    checkoutEnabled: false,
+    starsEnabled: false,
+    cryptoEnabled: false,
+    cryptoCurrencies: [],
+  })
 
   useEffect(() => {
     if (!isSupabase) {
@@ -79,6 +95,15 @@ export default function PeachesPage() {
       setFlashClaimed(status.claimed)
       setFlashEndsAt(status.endsAt)
       if (status.amount > 0) setFlashAmount(status.amount)
+    })
+    void fetchCheckoutCapabilities().then(cap => {
+      if (!active) return
+      setCapabilities(cap)
+      if (cap.cryptoEnabled && cap.cryptoCurrencies.length > 0) {
+        setCoin(cap.cryptoCurrencies[0])
+      } else if (cap.starsEnabled) {
+        setMethod('Telegram Stars')
+      }
     })
     return () => {
       active = false
@@ -107,12 +132,20 @@ export default function PeachesPage() {
     return () => window.clearInterval(timer)
   }, [isSupabase, flashEndsAt])
 
-  const [checkout, setCheckout] = useState<{ item: string; price: number; isPlan: boolean; amount?: number } | null>(null)
-  const [method, setMethod] = useState('Crypto')
+  const [checkout, setCheckout] = useState<{
+    sku: string
+    item: string
+    price: number
+    isPlan: boolean
+    amount?: number
+  } | null>(null)
+  const [method, setMethod] = useState<'Crypto' | 'Telegram Stars'>('Crypto')
   const [coin, setCoin] = useState<CryptoCoinId>('USDT-TRC20')
   const selectedCoin = CRYPTO_COINS.find(item => item.id === coin) ?? CRYPTO_COINS[0]
   const [paying, setPaying] = useState(false)
   const [success, setSuccess] = useState(false)
+  const [liveOrder, setLiveOrder] = useState<LiveOrderState>(null)
+  const [checkoutError, setCheckoutError] = useState('')
   const [toast, setToast] = useState('')
   const [cancel, setCancel] = useState(false)
   const [cancelled, setCancelled] = useState(false)
@@ -121,6 +154,8 @@ export default function PeachesPage() {
   const closeModal = () => {
     setCheckout(null)
     setSuccess(false)
+    setLiveOrder(null)
+    setCheckoutError('')
     setCopied(false)
     setCancel(false)
   }
@@ -130,6 +165,13 @@ export default function PeachesPage() {
     setToast(s)
     setTimeout(() => setToast(''), 3000)
   }
+
+  const liveMethodEnabled = isSupabase
+    ? method === 'Telegram Stars'
+      ? capabilities.starsEnabled
+      : capabilities.cryptoEnabled && capabilities.cryptoCurrencies.includes(coin)
+    : false
+  const canPayCurrentMethod = simulatedCheckoutAllowed || liveMethodEnabled
 
   const claimFlash = async () => {
     if (flashClaimed || flashClaiming || !u.signedIn || !flags.flashClaim) return
@@ -166,16 +208,55 @@ export default function PeachesPage() {
     }
   }
 
-  const pay = () => {
-    if (!checkoutAllowed) return
+  const pay = async () => {
+    if (!checkout || !canPayCurrentMethod || paying) return
+    setCheckoutError('')
+
+    if (simulatedCheckoutAllowed) {
+      setPaying(true)
+      setTimeout(() => {
+        if (checkout.isPlan) u.setPlan(checkout.item as 'Starter' | 'Studio' | 'Pro')
+        else if (checkout.amount) u.add(checkout.amount, 'Top-up purchased')
+        track('checkout_completed', { item: checkout.item })
+        setPaying(false)
+        setSuccess(true)
+      }, 1500)
+      return
+    }
+
+    // Supabase live checkout: never simulate credits client-side; create a real server order
     setPaying(true)
-    setTimeout(() => {
-      if (checkout?.isPlan) u.setPlan(checkout.item as 'Starter' | 'Studio' | 'Pro')
-      else if (checkout?.amount) u.add(checkout.amount, 'Top-up purchased')
-      track('checkout_completed', { item: checkout?.item || 'unknown' })
+    try {
+      const kind = checkout.isPlan ? 'plan' : 'pack'
+      const interval = checkout.isPlan ? (annual ? 'annual' : 'monthly') : undefined
+      if (method === 'Telegram Stars') {
+        const res = await submitStarsCheckout({ kind, sku: checkout.sku, interval })
+        if (!res.ok) {
+          setCheckoutError(res.error)
+          return
+        }
+        setLiveOrder({ kind: 'stars', orderId: res.orderId, invoiceUrl: res.invoiceUrl, stars: res.stars })
+        track('upgrade_clicked', { provider: 'telegram_stars', sku: checkout.sku })
+      } else {
+        const res = await submitCryptoCheckout({ kind, sku: checkout.sku, interval, currency: coin })
+        if (!res.ok) {
+          setCheckoutError(res.error)
+          return
+        }
+        setLiveOrder({
+          kind: 'crypto',
+          orderId: res.orderId,
+          paymentId: res.paymentId,
+          payAddress: res.payAddress,
+          payAmount: res.payAmount,
+          payCurrency: res.payCurrency,
+          expiresAt: res.expiresAt,
+        })
+        track('upgrade_clicked', { provider: 'nowpayments', sku: checkout.sku, currency: coin })
+      }
+    } finally {
       setPaying(false)
-      setSuccess(true)
-    }, 1500)
+    }
   }
 
   if (!u.signedIn) {
@@ -193,8 +274,8 @@ export default function PeachesPage() {
     <main className="min-h-screen bg-background">
       <Navbar />
       <section className="mx-auto max-w-6xl px-5 pb-20 pt-28 md:px-8">
-        <p className="text-xs font-semibold uppercase tracking-widest text-accent-foreground">Your studio balance</p>
-        <h1 className="mt-2 text-4xl font-semibold tracking-tight">Peaches &amp; plans</h1>
+        <p className="text-sm font-medium text-accent-foreground">Your studio balance</p>
+        <h1 className="mt-1 text-balance text-4xl font-semibold tracking-tight">Peaches &amp; plans</h1>
 
         {showFlashBanner && (
           <section
@@ -211,7 +292,10 @@ export default function PeachesPage() {
                 ) : (
                   <>
                     One claim per account · offer ends in{' '}
-                    <time aria-label={`Offer ends in ${flashCountdown}`}>{flashCountdown}</time>.
+                    <time aria-label={`Offer ends in ${flashCountdown}`} className="tabular-nums">
+                      {flashCountdown}
+                    </time>
+                    .
                   </>
                 )}
               </p>
@@ -234,7 +318,7 @@ export default function PeachesPage() {
         <div className="mt-7 grid gap-6 rounded-3xl border border-border bg-card p-6 md:grid-cols-[1fr_1.2fr] md:p-8">
           <div>
             <p className="text-sm text-muted-foreground">Available Peaches</p>
-            <p className="mt-2 flex items-center gap-3 text-5xl font-semibold">
+            <p className="mt-2 flex items-center gap-3 text-5xl font-semibold tabular-nums">
               <PeachIcon className="size-9" />
               {u.peaches.toLocaleString()}
             </p>
@@ -247,7 +331,7 @@ export default function PeachesPage() {
             </p>
           </div>
           <div>
-            <div className="flex justify-between text-sm">
+            <div className="flex justify-between text-sm tabular-nums">
               <span>Monthly plan allowance</span>
               <span>
                 {allowanceRemaining.toLocaleString()} of {allowance.toLocaleString()} left
@@ -297,16 +381,16 @@ export default function PeachesPage() {
           </div>
           <div className="mt-5 grid gap-4 md:grid-cols-3">
             {plans.map(p => (
-              <article key={p.name} className="rounded-2xl border border-border bg-card p-5">
+              <article key={p.sku} className="rounded-2xl border border-border bg-card p-5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-semibold">{p.name}</h3>
                   {u.plan === p.name && <span className="rounded-full bg-muted px-2.5 py-1 text-xs">Current plan</span>}
                 </div>
-                <p className="mt-4 text-3xl font-semibold">
+                <p className="mt-4 text-3xl font-semibold tabular-nums">
                   ${(p.price * (annual ? 9.6 : 1)).toFixed(2)}
                   <span className="text-sm font-normal text-muted-foreground">/{annual ? 'year' : 'mo'}</span>
                 </p>
-                {annual && <p className="text-xs text-muted-foreground">${(p.price * 0.8).toFixed(2)}/mo, billed yearly</p>}
+                {annual && <p className="text-xs text-muted-foreground tabular-nums">${(p.price * 0.8).toFixed(2)}/mo, billed yearly</p>}
                 <p className="mt-3 flex items-center gap-2 text-sm">
                   <PeachIcon />
                   {p.peaches} Peaches / month
@@ -320,7 +404,9 @@ export default function PeachesPage() {
                   disabled={u.plan === p.name}
                   onClick={() => {
                     track('upgrade_clicked', { plan: p.name })
-                    setCheckout({ item: p.name, price: p.price * (annual ? 9.6 : 1), isPlan: true })
+                    setLiveOrder(null)
+                    setCheckoutError('')
+                    setCheckout({ sku: p.sku, item: p.name, price: p.price * (annual ? 9.6 : 1), isPlan: true })
                     setCopied(false)
                   }}
                   className="min-h-11 w-full rounded-full border border-border py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
@@ -337,15 +423,23 @@ export default function PeachesPage() {
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {packs.map(p => (
               <button
-                key={p.n}
+                key={p.sku}
                 onClick={() => {
-                  setCheckout({ item: `${p.n.toLocaleString()} Peaches`, price: p.p, isPlan: false, amount: p.n })
+                  setLiveOrder(null)
+                  setCheckoutError('')
+                  setCheckout({
+                    sku: p.sku,
+                    item: `${p.n.toLocaleString()} Peaches`,
+                    price: p.p,
+                    isPlan: false,
+                    amount: p.n,
+                  })
                   setCopied(false)
                 }}
                 className="rounded-2xl border border-border bg-card p-5 text-left hover:border-primary"
               >
-                <strong className="text-xl">{p.n.toLocaleString()} Peaches</strong>
-                <span className="mt-1 block text-sm text-muted-foreground">${p.p.toFixed(2)}</span>
+                <strong className="text-xl tabular-nums">{p.n.toLocaleString()} Peaches</strong>
+                <span className="mt-1 block text-sm text-muted-foreground tabular-nums">${p.p.toFixed(2)}</span>
               </button>
             ))}
           </div>
@@ -365,7 +459,7 @@ export default function PeachesPage() {
                       {entry.expiresAt ? ` · expires ${new Date(entry.expiresAt).toLocaleDateString()}` : ''}
                     </small>
                   </span>
-                  <span className="shrink-0">
+                  <span className="shrink-0 tabular-nums">
                     {entry.amount >= 0 ? `+${entry.amount.toLocaleString()}` : `-${Math.abs(entry.amount).toLocaleString()}`}
                   </span>
                 </p>
@@ -398,18 +492,20 @@ export default function PeachesPage() {
           >
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs uppercase tracking-widest text-muted-foreground">Secure checkout</p>
+                <p className="text-xs font-medium text-muted-foreground">Secure checkout</p>
                 <h2 id="checkout-title" className="mt-1 text-2xl font-semibold">
-                  {success ? (checkout.isPlan ? `You’re on ${checkout.item}` : 'Peaches added') : 'Complete your order'}
+                  {success
+                    ? checkout.isPlan
+                      ? `You’re on ${checkout.item}`
+                      : 'Peaches added'
+                    : liveOrder
+                      ? 'Order created'
+                      : 'Complete your order'}
                 </h2>
               </div>
               <button
                 aria-label="Close checkout"
-                onClick={() => {
-                  setCheckout(null)
-                  setSuccess(false)
-                  setCopied(false)
-                }}
+                onClick={closeModal}
                 className="grid size-11 place-items-center rounded-full hover:bg-muted"
               >
                 ×
@@ -423,15 +519,81 @@ export default function PeachesPage() {
                 </p>
                 <button
                   onClick={() => {
-                    setCheckout(null)
-                    setSuccess(false)
-                    setCopied(false)
+                    closeModal()
                     notify('Payment complete')
                   }}
                   className="mt-6 inline-flex min-h-11 items-center rounded-full bg-primary px-6 py-3 text-primary-foreground hover:bg-primary-hover"
                 >
                   Done
                 </button>
+              </div>
+            ) : liveOrder ? (
+              <div className="mt-6 space-y-5">
+                {liveOrder.kind === 'stars' ? (
+                  <div className="rounded-2xl border border-border bg-muted/40 p-5">
+                    <p className="text-sm font-medium text-foreground">
+                      Telegram Stars invoice ready ({liveOrder.stars.toLocaleString()} ★)
+                    </p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Complete payment in Telegram. Your Peaches balance updates automatically once the webhook confirms payment.
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <a
+                        href={liveOrder.invoiceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+                      >
+                        Open Telegram invoice
+                        <ExternalLink className="size-4" aria-hidden="true" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await u.refreshMe()
+                          notify('Balance refreshed')
+                        }}
+                        className="inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm hover:bg-muted"
+                      >
+                        Refresh balance
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-border bg-muted/40 p-5 space-y-3">
+                    <p className="text-sm font-medium text-foreground">
+                      Send exactly <span className="font-mono tabular-nums">{liveOrder.payAmount} {liveOrder.payCurrency}</span>
+                    </p>
+                    <div className="flex items-center gap-2 rounded-xl border border-border bg-background p-3 text-xs">
+                      <span className="truncate font-mono">{liveOrder.payAddress}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(liveOrder.payAddress)
+                          setCopied(true)
+                        }}
+                        className="inline-flex min-h-11 shrink-0 items-center underline"
+                      >
+                        {copied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Order <span className="font-mono">{liveOrder.orderId}</span>
+                      {liveOrder.expiresAt ? ` · expires ${new Date(liveOrder.expiresAt).toLocaleString()}` : ''}.
+                      Credits post automatically after on-chain confirmation.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await u.refreshMe()
+                        notify('Balance refreshed')
+                      }}
+                      className="inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm hover:bg-muted"
+                    >
+                      Refresh balance
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="mt-6 grid gap-6 md:grid-cols-2">
@@ -440,23 +602,24 @@ export default function PeachesPage() {
                   <p className="mt-5 text-sm">
                     {checkout.item} · {checkout.isPlan ? (annual ? 'Annual' : 'Monthly') : 'one-time pack'}
                   </p>
-                  <p className="mt-3 text-2xl font-semibold">${checkout.price.toFixed(2)}</p>
+                  <p className="mt-3 text-2xl font-semibold tabular-nums">${checkout.price.toFixed(2)}</p>
                   <p className="mt-3 text-xs text-muted-foreground">
                     {method === 'Crypto' ? `${selectedCoin.label} · ${selectedCoin.network}` : 'Telegram Stars'}
                   </p>
-                  {checkoutAllowed && method === 'Crypto' && (
+                  {simulatedCheckoutAllowed && method === 'Crypto' && (
                     <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{selectedCoin.address}</p>
                   )}
                 </div>
                 <div>
                   <div role="tablist" aria-label="Payment method" className="flex gap-1 rounded-full bg-muted p-1">
-                    {['Crypto', 'Telegram Stars'].map(m => (
+                    {(['Crypto', 'Telegram Stars'] as const).map(m => (
                       <button
                         role="tab"
                         aria-selected={method === m}
                         key={m}
                         onClick={() => {
                           setMethod(m)
+                          setCheckoutError('')
                           setCopied(false)
                         }}
                         className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-2 py-2 text-xs ${method === m ? 'bg-background shadow' : ''}`}
@@ -465,9 +628,11 @@ export default function PeachesPage() {
                       </button>
                     ))}
                   </div>
-                  {!checkoutAllowed && (
+                  {!canPayCurrentMethod && (
                     <p role="note" className="mt-4 rounded-xl border border-primary/25 bg-accent p-3 text-xs text-foreground">
-                      {SUPABASE_CHECKOUT_DISABLED_MESSAGE}
+                      {!capabilities.checkoutEnabled
+                        ? SUPABASE_CHECKOUT_DISABLED_MESSAGE
+                        : `${method} is not enabled on this environment. Choose another payment method.`}
                     </p>
                   )}
                   {method === 'Crypto' ? (
@@ -477,17 +642,26 @@ export default function PeachesPage() {
                         value={coin}
                         onChange={e => {
                           setCoin(e.target.value as CryptoCoinId)
+                          setCheckoutError('')
                           setCopied(false)
                         }}
-                        className="min-h-11 min-w-0 rounded-xl border border-border bg-background px-3 py-3 text-base sm:text-sm"
+                        className="min-h-11 min-w-0 rounded-xl border border-border bg-background px-3 py-3 text-base text-foreground sm:text-sm"
                       >
                         {CRYPTO_COINS.map(item => (
-                          <option key={item.id} value={item.id}>
+                          <option
+                            key={item.id}
+                            value={item.id}
+                            disabled={
+                              isSupabase &&
+                              capabilities.cryptoEnabled &&
+                              !capabilities.cryptoCurrencies.includes(item.id)
+                            }
+                          >
                             {item.label}
                           </option>
                         ))}
                       </select>
-                      {checkoutAllowed && (
+                      {simulatedCheckoutAllowed && (
                         <>
                           <p className="text-xs text-muted-foreground">{selectedCoin.network} deposit address</p>
                           <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs">
@@ -502,33 +676,40 @@ export default function PeachesPage() {
                               {copied ? 'Copied' : 'Copy'}
                             </button>
                           </div>
+                          <button
+                            disabled={paying}
+                            onClick={() => void pay()}
+                            className="min-h-11 rounded-full border border-border py-2 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            I&apos;ve sent it
+                          </button>
                         </>
                       )}
-                      <button
-                        disabled={!checkoutAllowed || paying}
-                        onClick={pay}
-                        className="min-h-11 rounded-full border border-border py-2 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        I&apos;ve sent it
-                      </button>
                     </div>
                   ) : (
-                    <div className="mt-5 rounded-xl border border-border bg-muted/40 p-4 text-sm">
+                    <div className="mt-5 rounded-xl border border-border bg-muted/40 p-4 text-sm tabular-nums">
                       {stars.toLocaleString()} Telegram Stars · ${checkout.price.toFixed(2)}
                     </div>
                   )}
+                  {checkoutError && (
+                    <p role="alert" className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+                      {checkoutError}
+                    </p>
+                  )}
                   <button
-                    disabled={!checkoutAllowed || paying}
-                    onClick={pay}
+                    disabled={!canPayCurrentMethod || paying}
+                    onClick={() => void pay()}
                     className="mt-4 min-h-11 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {!checkoutAllowed
+                    {!canPayCurrentMethod
                       ? 'Checkout coming soon'
                       : paying
                         ? 'Processing…'
                         : method === 'Telegram Stars'
                           ? `Pay ${stars.toLocaleString()} ★ ($${checkout.price.toFixed(2)})`
-                          : `Pay $${checkout.price.toFixed(2)}`}
+                          : isSupabase
+                            ? `Create ${selectedCoin.id} invoice ($${checkout.price.toFixed(2)})`
+                            : `Pay $${checkout.price.toFixed(2)}`}
                   </button>
                   <p className="mt-2 text-center text-xs text-muted-foreground">Taxes included · Cancel renewal anytime.</p>
                 </div>
@@ -563,7 +744,7 @@ export default function PeachesPage() {
       )}
 
       {toast && (
-        <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-sm text-background">
+        <div role="status" aria-live="polite" className="fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-sm text-background">
           {toast}
         </div>
       )}
