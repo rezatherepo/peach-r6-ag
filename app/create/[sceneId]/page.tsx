@@ -63,9 +63,15 @@ export default function CreatePage() {
   const count = isLive ? (liveTemplate?.actorCount ?? scene?.referenceCount ?? 1) : (scene?.referenceCount ?? 1)
 
   const [photos, setPhotos] = useState<Picked[]>(() => Array.from({ length: count }, () => null))
+  const [secondaryPhotos, setSecondaryPhotos] = useState<Picked[]>(() => Array.from({ length: count }, () => null))
+  const [showSecondary, setShowSecondary] = useState<boolean[]>(() => Array.from({ length: count }, () => false))
   const [consented, setConsented] = useState<boolean[]>(() => Array.from({ length: count }, () => false))
+  const [secondaryConsented, setSecondaryConsented] = useState<boolean[]>(() => Array.from({ length: count }, () => false))
   const sizedPhotos = photos.length === count ? photos : Array.from({ length: count }, (_, i) => photos[i] ?? null)
+  const sizedSecondary = secondaryPhotos.length === count ? secondaryPhotos : Array.from({ length: count }, (_, i) => secondaryPhotos[i] ?? null)
+  const sizedShowSecondary = showSecondary.length === count ? showSecondary : Array.from({ length: count }, (_, i) => showSecondary[i] ?? false)
   const sizedConsented = consented.length === count ? consented : Array.from({ length: count }, (_, i) => consented[i] ?? false)
+  const sizedSecondaryConsented = secondaryConsented.length === count ? secondaryConsented : Array.from({ length: count }, (_, i) => secondaryConsented[i] ?? false)
 
   const trackedCreate = useRef<string | null>(null)
   useEffect(() => {
@@ -129,7 +135,7 @@ export default function CreatePage() {
   // Reset idempotency key when user changes render inputs (never during submit)
   useEffect(() => {
     if (!submitting) idemKeyRef.current = makeIdempotencyKey()
-  }, [quality, selectedDuration, photos.map(p => p?.id ?? '').join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [quality, selectedDuration, photos.map(p => p?.id ?? '').join(','), secondaryPhotos.map(p => p?.id ?? '').join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!scene) notFound()
   if (!signedIn) {
@@ -154,7 +160,10 @@ export default function CreatePage() {
     : (canTrial ? 0 : quoteFor(scene, quality))
   const canAfford = isLive ? (canTrial || Boolean(liveQuote?.canAfford ?? peaches >= cost)) : (canTrial || peaches >= cost)
   const ready = sizedPhotos.length === count && sizedPhotos.every(Boolean)
-  const allConsented = sizedConsented.length === count && sizedConsented.every(Boolean)
+  const allConsented =
+    sizedConsented.length === count &&
+    sizedConsented.every(Boolean) &&
+    sizedSecondary.every((sec, i) => !sec || sizedSecondaryConsented[i])
   const canGenerate = !submitting && !templateMissing && !locked && ready && allConsented && canAfford && (!isLive || Boolean(liveQuote))
 
   const generate = async () => {
@@ -165,6 +174,13 @@ export default function CreatePage() {
       setSubmitting(true)
       try {
         const durationSeconds = selectedDuration === '8s' ? 8 : 5
+        const hasAnySecondary = sizedSecondary.some((sec, i) => Boolean(sec && sizedPhotos[i] && sec.id !== sizedPhotos[i]?.id))
+        const photoSlots = hasAnySecondary
+          ? sizedPhotos.map((p, i) => {
+              const sec = sizedSecondary[i]
+              return sec && sec.id !== p!.id ? [p!.id, sec.id] : [p!.id]
+            })
+          : undefined
         const res = await fetch('/api/renders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -172,6 +188,7 @@ export default function CreatePage() {
             source: 'scene',
             sceneSlug: scene.slug,
             photoIds: sizedPhotos.map(p => p!.id),
+            ...(photoSlots ? { photoSlots } : {}),
             quality,
             durationSeconds,
             emailMeWhenReady: true,
@@ -274,30 +291,72 @@ export default function CreatePage() {
 
           <div className="flex flex-col gap-5">
             {sizedPhotos.map((photo, index) => (
-              <PhotoPicker
-                key={index}
-                label={count > 1 ? `Photo ${index + 1}` : 'Your photo'}
-                selectedId={photo?.id ?? null}
-                onSelect={next => {
-                  setSubmitError(null)
-                  setPhotos(current => {
-                    const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? null)
-                    return base.map((item, i) => (i === index ? next : item))
-                  })
-                  if (!next) {
+              <div key={index} className="flex flex-col gap-2">
+                <PhotoPicker
+                  label={count > 1 ? `Photo ${index + 1}` : 'Your photo'}
+                  selectedId={photo?.id ?? null}
+                  onSelect={next => {
+                    setSubmitError(null)
+                    setPhotos(current => {
+                      const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? null)
+                      return base.map((item, i) => (i === index ? next : item))
+                    })
+                    if (!next) {
+                      setConsented(current => {
+                        const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? false)
+                        return base.map((value, i) => (i === index ? false : value))
+                      })
+                    }
+                  }}
+                  onConsentChange={ok =>
                     setConsented(current => {
                       const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? false)
-                      return base.map((value, i) => (i === index ? false : value))
+                      return base.map((value, i) => (i === index ? ok : value))
                     })
                   }
-                }}
-                onConsentChange={ok =>
-                  setConsented(current => {
-                    const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? false)
-                    return base.map((value, i) => (i === index ? ok : value))
-                  })
-                }
-              />
+                />
+                {photo && !sizedShowSecondary[index] && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShowSecondary(current => {
+                        const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? false)
+                        return base.map((v, i) => (i === index ? true : v))
+                      })
+                    }
+                    className="inline-flex min-h-11 self-start items-center rounded-full border border-border bg-card px-4 text-xs font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+                  >
+                    + Add 2nd angle photo (optional realism boost)
+                  </button>
+                )}
+                {photo && sizedShowSecondary[index] && (
+                  <div className="flex flex-col gap-2 pl-2 border-l-2 border-border">
+                    <PhotoPicker
+                      label={count > 1 ? `Photo ${index + 1} · 2nd angle (optional)` : '2nd angle photo (optional)'}
+                      selectedId={sizedSecondary[index]?.id ?? null}
+                      onSelect={next => {
+                        setSubmitError(null)
+                        setSecondaryPhotos(current => {
+                          const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? null)
+                          return base.map((item, i) => (i === index ? next : item))
+                        })
+                        if (!next) {
+                          setSecondaryConsented(current => {
+                            const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? false)
+                            return base.map((value, i) => (i === index ? false : value))
+                          })
+                        }
+                      }}
+                      onConsentChange={ok =>
+                        setSecondaryConsented(current => {
+                          const base = current.length === count ? current : Array.from({ length: count }, (_, i) => current[i] ?? false)
+                          return base.map((value, i) => (i === index ? ok : value))
+                        })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
             ))}
 
             {isLive && liveTemplate && (

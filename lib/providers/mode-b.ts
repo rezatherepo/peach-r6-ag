@@ -83,7 +83,7 @@ export function selectGenerationStrategy(input: StrategyInput): GenerationStrate
     }
   }
 
-  // Preset Scene: Mode B when strong profile turn (>0.35 yaw) or heavy occlusion AND an actor LoRA is ready
+  // Preset Scene: Mode B when strong profile turn (>0.35 yaw) or heavy occlusion
   const extremePose = (input.maxActorYaw ?? 0) > MODE_B_YAW_THRESHOLD || Boolean(input.heavyOcclusion)
   if (extremePose && input.loraUrl?.trim()) {
     return {
@@ -93,6 +93,16 @@ export function selectGenerationStrategy(input: StrategyInput): GenerationStrate
       reason: 'Side profile / heavy occlusion exceeds 35 deg yaw; routing to Mode B Wan 2.2 Identity LoRA + FaceFusion polish.',
       estimatedUsdPerSecond: 0.0204,
       loraUrls: [{ url: input.loraUrl.trim(), scale: 0.9 }],
+      postPolish: 'facefusion_v2',
+    }
+  }
+  if (extremePose) {
+    return {
+      mode: 'mode_b_lora',
+      provider: 'spicyapi',
+      model: 'spicyapi/head-swap-video-v2/video-edit',
+      reason: 'Extreme yaw (>35 deg) without pre-trained LoRA; routing to Mode B 3D Head-Swap v2.',
+      estimatedUsdPerSecond: 0.1,
       postPolish: 'facefusion_v2',
     }
   }

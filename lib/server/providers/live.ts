@@ -11,7 +11,11 @@ import {
 import type { R2Storage } from '@/lib/storage/r2'
 
 export const SPICY_STILL = 'alibaba/z-image-turbo-lora/text-to-image'
+export const SPICY_SEEDREAM55_T2I = 'bytedance/seedream-5.5/text-to-image'
 export const SPICY_VIDEO = 'alibaba/wan-2.2-lora/image-to-video'
+export const SPICY_WAN22_SPICY_VIDEO = 'alibaba/wan-2.2-spicy-lora/image-to-video'
+export const SPICY_HEAD_SWAP_V2 = 'spicyapi/head-swap-video-v2/video-edit'
+export const SPICY_TOPAZ_INTERP = 'topaz/video-ai/frame-interpolation'
 export const SPICY_WAN3_VIDEO = 'alibaba/wan-3.0/image-to-video'
 export const SPICY_WAN3_REF_VIDEO = 'alibaba/wan-3.0/reference-to-video'
 export const SPICY_SEEDANCE25_SPICY = 'bytedance/seedance-2.5-spicy/image-to-video'
@@ -22,6 +26,9 @@ export const SOGNI_VIDEO = 'wan3.0-spicy-video'
 
 export const SPICY_SUPPORTED_VIDEO_MODELS = new Set([
   SPICY_VIDEO,
+  SPICY_WAN22_SPICY_VIDEO,
+  SPICY_HEAD_SWAP_V2,
+  SPICY_TOPAZ_INTERP,
   SPICY_WAN3_VIDEO,
   SPICY_WAN3_REF_VIDEO,
   SPICY_SEEDANCE25_SPICY,
@@ -31,6 +38,7 @@ export const SPICY_SUPPORTED_VIDEO_MODELS = new Set([
 
 export const SPICY_SUPPORTED_STILL_MODELS = new Set([
   SPICY_STILL,
+  SPICY_SEEDREAM55_T2I,
   SPICY_SEEDREAM55_EDIT,
 ])
 export const BENCHMARK_PORTRAIT_PROMPT = 'Vertical tight head-and-shoulders close-up portrait of a fictional 32-year-old adult woman in a buttoned blue winter coat and scarf, looking directly toward the camera in a bright library. Fully clothed, framed closely with the coat collar and scarf at the bottom edge. Soft natural daylight, photorealistic.'
@@ -264,8 +272,30 @@ export function spicy(config: LiveConfig, apiKey: string, options?: SpicyTranspo
           image_url: await presignAsset(request.assetKey),
           ...(lastImg ? { last_image_url: lastImg } : {}),
         }
+      } else if (endpoint.model === SPICY_HEAD_SWAP_V2) {
+        if (!request.assetKey.trim() || !request.referenceVideoKey?.trim()) {
+          throw Error('Head Swap v2 requires both reference image assetKey and source video referenceVideoKey')
+        }
+        const swapRes = resTier === '480p' ? '480p' : '720p'
+        input = {
+          reference_image_url: await presignAsset(request.assetKey),
+          video_url: await presignAsset(request.referenceVideoKey),
+          resolution: swapRes,
+        }
+      } else if (endpoint.model === SPICY_TOPAZ_INTERP) {
+        if (!request.referenceVideoKey?.trim() && !request.assetKey.trim()) {
+          throw Error('Topaz frame interpolation requires video key')
+        }
+        const srcVidKey = request.referenceVideoKey?.trim() || request.assetKey.trim()
+        input = {
+          video_url: await presignAsset(srcVidKey),
+          fps: 48,
+          preset: 'aion',
+          resolution: resTier === '1080p' ? '1080p' : '720p',
+          slow_motion: 1,
+        }
       } else {
-        // alibaba/wan-2.2-lora/image-to-video (5 or 8s, 480p or 720p, optional Mode B LoRAs)
+        // alibaba/wan-2.2-lora or alibaba/wan-2.2-spicy-lora (5 or 8s, 480p or 720p, optional Mode B LoRAs)
         const wanRes = resTier === '1080p' ? '720p' : resTier
         const loraEntries =
           request.loraUrls?.length

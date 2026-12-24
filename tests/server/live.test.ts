@@ -6,9 +6,12 @@ import {
   BENCHMARK_PORTRAIT_PROMPT,
   sogni,
   spicy,
+  SPICY_HEAD_SWAP_V2,
   SPICY_SEEDANCE25_SPICY,
   SPICY_SEEDREAM55_EDIT,
+  SPICY_SEEDREAM55_T2I,
   SPICY_STILL,
+  SPICY_TOPAZ_INTERP,
   SPICY_VIDEO,
   SPICY_WAN3_REF_VIDEO,
   SPICY_WAN3_VIDEO,
@@ -244,4 +247,53 @@ it('supports flagship SpicyAPI Wan 3.0, Seedance 2.5 Spicy, Wan 2.2 LoRA, and Se
 
   // Confirm Seedance 2.5 Spicy model constant matches SpicyAPI spec
   expect(SPICY_SEEDANCE25_SPICY).toBe('bytedance/seedance-2.5-spicy/image-to-video')
+
+  // Confirm Mode B Head-Swap v2, Topaz 48fps interpolation, and Seedream 5.5 T2I payloads
+  const mockFetchModeB = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { quoteId: 'q4', estimatedCost: '0.50', maxCharge: '0.50' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 'hs-job' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 'hs-job', settled: true, state: 'succeeded', cost: '0.50', output: { assets: [{ url: source }] } } }))
+    .mockResolvedValueOnce(new Response('mp4', { headers: { 'Content-Type': 'video/mp4' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { quoteId: 'q5', estimatedCost: '0.01', maxCharge: '0.01' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 'topaz-job' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 'topaz-job', settled: true, state: 'succeeded', cost: '0.01', output: { assets: [{ url: source }] } } }))
+    .mockResolvedValueOnce(new Response('mp4', { headers: { 'Content-Type': 'video/mp4' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { quoteId: 'q6', estimatedCost: '0.035', maxCharge: '0.035' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 't2i-job' } }))
+    .mockResolvedValueOnce(Response.json({ code: 200, data: { taskId: 't2i-job', settled: true, state: 'succeeded', cost: '0.035', output: { assets: [{ url: source }] } } }))
+    .mockResolvedValueOnce(new Response('jpg', { headers: { 'Content-Type': 'image/jpeg' } }))
+
+  const send3 = spicy({ ...flagshipCfg, fetch: mockFetchModeB }, 'spicy-key', { benchmarkOnly: false })
+  const resHs = await send3(
+    { ...endpoint, tier: 'quality', model: SPICY_HEAD_SWAP_V2 },
+    { renderId: 'render', task: 'video', shot: 0, take: 0, seconds: 5, loras: [], assetKey: 'u/user-1/p/face.webp', referenceVideoKey: 'renders/render/base.mp4', quality: '720p' },
+    'k-hs',
+  )
+  expect(resHs).toMatchObject({ status: 'success', costUsd: 0.5 })
+  expect(JSON.parse(String(mockFetchModeB.mock.calls[1][1]?.body)).input).toEqual({
+    reference_image_url: 'https://private.example/frame',
+    video_url: 'https://private.example/frame',
+    resolution: '720p',
+  })
+
+  const resTopaz = await send3(
+    { ...endpoint, tier: 'value', model: SPICY_TOPAZ_INTERP },
+    { renderId: 'render', task: 'video', shot: 0, take: 0, seconds: 5, loras: [], assetKey: 'renders/render/clean_1080.mp4', quality: '1080p' },
+    'k-topaz',
+  )
+  expect(resTopaz).toMatchObject({ status: 'success', costUsd: 0.01 })
+  expect(JSON.parse(String(mockFetchModeB.mock.calls[5][1]?.body)).input).toEqual({
+    video_url: 'https://private.example/frame',
+    fps: 48,
+    preset: 'aion',
+    resolution: '1080p',
+    slow_motion: 1,
+  })
+
+  const resT2i = await send3(
+    { ...endpoint, task: 'still', tier: 'quality', model: SPICY_SEEDREAM55_T2I },
+    { renderId: 'render', task: 'still', shot: 0, take: 0, seconds: 0, loras: [], assetKey: '', prompt: 'Studio portrait' },
+    'k-t2i',
+  )
+  expect(resT2i).toMatchObject({ status: 'success', costUsd: 0.035 })
 })

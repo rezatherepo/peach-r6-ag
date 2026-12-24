@@ -9,7 +9,7 @@ vi.mock('server-only', () => ({}))
 
 import { candidates } from '@/lib/providers/hybrid'
 import { createPgliteExecutor, grantPurchase, reconcile, type SqlExecutor } from '@/lib/server/ledger'
-import { MockSwapProvider } from '@/lib/server/providers/swap'
+import { MockSwapProvider, type SwapJobInput, type SwapProvider } from '@/lib/server/providers/swap'
 import { bindFaces } from '@/lib/server/renders/consent'
 import { createRenderJob } from '@/lib/server/renders/create'
 import { finalizeRenderFailure, orchestrateRender } from '@/lib/server/renders/orchestrator'
@@ -442,5 +442,53 @@ describe('Gap #3b independent shot retakes, 8s multi-shot assembly, fail_haze ga
     expect(canceled).toMatchObject({ action: 'canceled', freeTrialRestored: true })
     const p3 = await db.query<{ free_trial_used: boolean }>('select free_trial_used from public.profiles where id = $1', [userId])
     expect(p3.rows[0].free_trial_used).toBe(false)
+  })
+
+  it('forwards 2-photo per actor slots cleanly to RunPod payload for identity averaging', async () => {
+    const userId = await makeUser(db, 'studio')
+    await grantPurchase(executor, { userId, amount: 1000, label: 'Test pack', providerPaymentId: randomUUID() })
+    const p1 = await makeReadyPhoto(db, userId)
+    const p2 = await makeReadyPhoto(db, userId)
+
+    const created = await createRenderJob({
+      executor,
+      userId,
+      input: {
+        source: 'scene',
+        sceneSlug: 'soft-focus',
+        durationSeconds: 5,
+        quality: '720p',
+        photoIds: [p1],
+        photoSlots: [[p1, p2]],
+        emailMeWhenReady: false,
+        idempotencyKey: randomUUID(),
+      },
+    })
+
+    const submittedJobs: SwapJobInput[] = []
+    const mockProvider: SwapProvider = {
+      name: 'mock',
+      submit: async job => {
+        submittedJobs.push(job)
+        return { jobId: `job-${randomUUID()}` }
+      },
+      poll: async () => ({
+        status: 'succeeded',
+        outputs: {
+          preview720Key: `renders/${created.renderId}/preview_720.mp4`,
+          clean1080Key: `renders/${created.renderId}/clean_1080.mp4`,
+          posterKey: `renders/${created.renderId}/poster.jpg`,
+          bytes: { preview720: 100, clean1080: 200, poster: 50 },
+        },
+        costUsd: 0.04,
+      }),
+    }
+
+    const res = await orchestrateRender({ executor, renderId: created.renderId, provider: mockProvider })
+    expect(res.status).toBe('ready')
+    expect(submittedJobs).toHaveLength(1)
+    expect(Array.isArray(submittedJobs[0].photos[0])).toBe(true)
+    expect(submittedJobs[0].photos[0]).toHaveLength(2)
+    expect(submittedJobs[0].defaults?.photosPerActor).toBe(2)
   })
 })

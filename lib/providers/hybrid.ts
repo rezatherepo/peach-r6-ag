@@ -30,7 +30,11 @@ export const candidates = [
   candidate('spicyapi', 'bytedance/seedance-2.0-fast-spicy/image-to-video', 'value'),
   candidate('spicyapi', 'alibaba/wan-3.0/image-to-video', 'quality'),
   candidate('spicyapi', 'alibaba/wan-3.0/reference-to-video', 'quality'),
+  candidate('spicyapi', 'alibaba/wan-2.2-spicy-lora/image-to-video', 'value'),
+  candidate('spicyapi', 'spicyapi/head-swap-video-v2/video-edit', 'quality'),
+  candidate('spicyapi', 'topaz/video-ai/frame-interpolation', 'value'),
   candidate('spicyapi', 'bytedance/seedream-5.5/edit', 'quality', 'still'),
+  candidate('spicyapi', 'bytedance/seedream-5.5/text-to-image', 'quality', 'still'),
 ]
 
 export type Transport = (endpoint: Endpoint, request: HostedRequest, key: string) => Promise<HostedResult>

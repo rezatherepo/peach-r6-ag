@@ -49,7 +49,7 @@ export type FreeformRunner = (params: {
 }) => Promise<FreeformOutputs>
 
 function resolveSpicyHosts(): string[] {
-  const raw = process.env.PEACH_RESULT_HOSTS ?? 'tempfile.aiquickdraw.com,cdn.spicyapi.org'
+  const raw = process.env.PEACH_RESULT_HOSTS ?? 'files.spicyapi.ai,tempfile.aiquickdraw.com,cdn.spicyapi.org'
   return raw
     .split(',')
     .map(h => h.trim())

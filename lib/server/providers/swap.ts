@@ -23,7 +23,7 @@ export interface SwapDefaults {
   mode: SwapMode
   variant: 'hyperswap_1c_256'
   pixelBoost: '512x512'
-  photosPerActor: 1
+  photosPerActor: 1 | 2
 }
 
 /** Minimum TTL (seconds) for presigned template GET & output PUT URLs sent to GPU workers. */
@@ -31,15 +31,15 @@ export const PRESIGN_WORKER_TTL_SECONDS = 1800
 
 /**
  * Locked Gate 1 / TEMPLATE-PIPELINE.md swap defaults:
- * - Solo (1 actor): mask_crop, hyperswap_1c_256, 512x512, 1 photo per actor
- * - Duo / Trio (2-3 actors): mask_first, hyperswap_1c_256, 512x512, 1 photo per actor
+ * - Solo (1 actor): mask_crop, hyperswap_1c_256, 512x512, 1-2 photos per actor
+ * - Duo / Trio (2-3 actors): mask_first, hyperswap_1c_256, 512x512, 1-2 photos per actor
  */
-export function lockedSwapDefaultsForActors(actorCount: number): SwapDefaults {
+export function lockedSwapDefaultsForActors(actorCount: number, photosPerActor: 1 | 2 = 1): SwapDefaults {
   return {
     mode: actorCount === 1 ? 'mask_crop' : 'mask_first',
     variant: 'hyperswap_1c_256',
     pixelBoost: '512x512',
-    photosPerActor: 1,
+    photosPerActor,
   }
 }
 
@@ -69,7 +69,7 @@ export interface SwapJobInput {
   metadataUrl?: string
   maskUrls?: string[]
   audioUrl?: string | null
-  photos: string[]
+  photos: Array<string | string[]>
   quality: '480p' | '720p' | '1080p'
   defaults?: SwapDefaults
   outputs?: SwapOutputTargets
@@ -138,17 +138,26 @@ export function getPollBudget(providerName: string): {
  * Exact wire payload sent to Runpod Serverless (`RealSwapProvider.submit`),
  * documented verbatim in `docs/plan/GATE5-SERVERLESS-CONTRACT.md`.
  */
+function hasInvalidPhotoSlot(photos: Array<string | string[]>): boolean {
+  return photos.some(slot =>
+    Array.isArray(slot)
+      ? slot.length === 0 || slot.some(url => typeof url !== 'string' || !url.trim())
+      : typeof slot !== 'string' || !slot.trim(),
+  )
+}
+
 export function buildRunpodSubmitPayload(job: SwapJobInput) {
   if (![1, 2, 3].includes(job.actorCount) || job.photos.length !== job.actorCount ||
       job.maskPaths.length !== job.actorCount || job.maskUrls?.length !== job.actorCount ||
-      job.photos.some(url => !url.trim())) {
+      hasInvalidPhotoSlot(job.photos)) {
     throw new Error('Photo and mask counts must match the template actor count')
   }
   if (![job.templateVideoUrl, job.metadataUrl, ...job.maskUrls, job.outputs?.preview720PutUrl,
     job.outputs?.clean1080PutUrl, job.outputs?.posterPutUrl].every(url => url?.trim())) {
     throw new Error('Missing signed worker URL')
   }
-  const defaults = job.defaults ?? lockedSwapDefaultsForActors(Math.max(1, job.photos.length))
+  const hasMultiPhoto = job.photos.some(slot => Array.isArray(slot) && slot.length > 1)
+  const defaults = job.defaults ?? lockedSwapDefaultsForActors(Math.max(1, job.photos.length), hasMultiPhoto ? 2 : 1)
   const trial = job.quality === '480p' && job.templateSlug === 'benchmark-solo'
   const out = job.outputs ?? {
     preview720Key: renderPreview720Key(job.renderId),

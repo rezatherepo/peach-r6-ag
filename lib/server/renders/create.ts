@@ -39,6 +39,7 @@ export const createRenderSchema = z
     prompt: z.string().trim().min(1).max(500).optional(),
     negativePrompt: z.string().trim().max(500).optional(),
     photoIds: z.array(z.string().uuid()).max(3).default([]),
+    photoSlots: z.array(z.array(z.string().uuid()).min(1).max(2)).max(3).optional(),
     referenceVideoKey: z.string().trim().min(1).optional(),
     referenceVideoDurationSeconds: z.number().min(0).max(30).optional(),
     emailMeWhenReady: z.boolean().default(true),
@@ -173,6 +174,18 @@ export async function createRenderJob(params: {
     }
   }
 
+  const normalizedPrimaryPhotoIds =
+    input.photoIds.length > 0
+      ? input.photoIds
+      : (input.photoSlots ?? []).map(slot => slot[0])
+  const slotPhotoMatrix: string[][] = input.photoSlots?.length
+    ? input.photoSlots.map((slot, idx) => {
+        const primary = normalizedPrimaryPhotoIds[idx] ?? slot[0]
+        const extras = slot.filter(id => id !== primary).slice(0, 1)
+        return [primary, ...extras]
+      })
+    : normalizedPrimaryPhotoIds.map(id => [id])
+
   // Validate source-specific requirements outside tx
   let scene: SceneRow | null = null
   let templateSlug: string | undefined
@@ -222,11 +235,11 @@ export async function createRenderJob(params: {
     requiredPhotoCount = resolved.metadata.actor_count
     effectiveDurationSeconds = Number(normalizeDurationKey(resolved.duration)?.replace('s', '') ?? scene.duration_seconds)
 
-    if (input.photoIds.length !== requiredPhotoCount) {
+    if (normalizedPrimaryPhotoIds.length !== requiredPhotoCount) {
       throw new RenderApiError(
         422,
         'SLOT_COUNT_MISMATCH',
-        `Scene requires exactly ${requiredPhotoCount} photo(s) matching template actor_count (got ${input.photoIds.length}).`,
+        `Scene requires exactly ${requiredPhotoCount} photo(s) matching template actor_count (got ${normalizedPrimaryPhotoIds.length}).`,
       )
     }
   } else {
@@ -270,7 +283,7 @@ export async function createRenderJob(params: {
     } else {
       effectiveDurationSeconds = null
     }
-    requiredPhotoCount = input.photoIds.length
+    requiredPhotoCount = normalizedPrimaryPhotoIds.length
   }
 
   // Transaction: lock profile, re-check idempotency, concurrency cap, photos, pricing, hold, insert render, outbox
@@ -353,8 +366,8 @@ export async function createRenderJob(params: {
 
     // Validate owned, ready, consented photos + wire validateSwapPhotos() for scene renders
     const loadedPhotos: PhotoDbRow[] = []
-    // Preserve submitted slot order through validation and reference_N insertion.
-    for (const pid of input.photoIds) {
+    const secondaryPhotoRows: PhotoDbRow[][] = []
+    const loadOwnedPhoto = async (pid: string): Promise<PhotoDbRow> => {
       const pRes = await tx.query<PhotoDbRow>(
         `select id, user_id, status, face_count, reject_reason, quality_score, face_box, consent_confirmed_at
          from public.photos
@@ -369,26 +382,39 @@ export async function createRenderJob(params: {
       if (!p.consent_confirmed_at) {
         throw new RenderApiError(422, 'CONSENT_REQUIRED', `Consent must be confirmed for photo ${pid}.`, { photoId: pid })
       }
-      loadedPhotos.push(p)
+      return p
+    }
+    // Preserve submitted slot order through validation and reference_N insertion.
+    for (let sIdx = 0; sIdx < slotPhotoMatrix.length; sIdx++) {
+      const slotIds = slotPhotoMatrix[sIdx]
+      const primary = await loadOwnedPhoto(slotIds[0])
+      loadedPhotos.push(primary)
+      const extras: PhotoDbRow[] = []
+      for (const extraId of slotIds.slice(1)) {
+        extras.push(await loadOwnedPhoto(extraId))
+      }
+      secondaryPhotoRows.push(extras)
     }
 
     if (input.source === 'scene') {
       const cast = castFromCount(requiredPhotoCount)
-      const slots: SwapPhotoRecord[][] = loadedPhotos.map(p => {
+      const toRecord = (p: PhotoDbRow): SwapPhotoRecord => {
         const w = typeof p.face_box?.w === 'number' ? p.face_box.w : null
         const h = typeof p.face_box?.h === 'number' ? p.face_box.h : null
         const faceSizePx = w !== null && h !== null ? Math.min(w, h) : null
-        return [
-          {
-            id: p.id,
-            status: p.status,
-            faceCount: p.face_count,
-            rejectReason: p.reject_reason,
-            qualityScore: p.quality_score === null ? null : Number(p.quality_score),
-            faceSizePx,
-          },
-        ]
-      })
+        return {
+          id: p.id,
+          status: p.status,
+          faceCount: p.face_count,
+          rejectReason: p.reject_reason,
+          qualityScore: p.quality_score === null ? null : Number(p.quality_score),
+          faceSizePx,
+        }
+      }
+      const slots: SwapPhotoRecord[][] = loadedPhotos.map((p, i) => [
+        toRecord(p),
+        ...secondaryPhotoRows[i].map(toRecord),
+      ])
       const check = validateSwapPhotos(cast, slots)
       if (!check.ok) {
         throw new RenderApiError(check.status, check.code, check.error, {
@@ -514,6 +540,8 @@ export async function createRenderJob(params: {
     )
 
     // Render inputs + increment photos.used_in
+    const secondaryPhotoIds = secondaryPhotoRows.map(list => list.map(p => p.id))
+    const hasSecondaryPhotos = secondaryPhotoIds.some(list => list.length > 0)
     for (let i = 0; i < loadedPhotos.length; i++) {
       const p = loadedPhotos[i]
       const role = `reference_${i + 1}`
@@ -523,6 +551,9 @@ export async function createRenderJob(params: {
         [renderId, role, p.id, p.face_box ? JSON.stringify(p.face_box) : null],
       )
       await tx.query('update public.photos set used_in = used_in + 1 where id = $1', [p.id])
+      for (const extra of secondaryPhotoRows[i]) {
+        await tx.query('update public.photos set used_in = used_in + 1 where id = $1', [extra.id])
+      }
     }
 
     if (
@@ -532,6 +563,24 @@ export async function createRenderJob(params: {
     ) {
       try {
         await bindFaces(tx, renderId)
+        for (let i = 0; i < secondaryPhotoRows.length; i++) {
+          const role = `reference_${i + 1}`
+          for (const extra of secondaryPhotoRows[i]) {
+            const cRes = await tx.query<{ id: string }>(
+              `select c.id from public.consent c
+               where c.photo_id = $1 and c.slot = $2
+                 and c.revoked_at is null and c.purged_at is null
+                 and (c.expires_at is null or c.expires_at > now())
+                 and c.owner_18_verified_at <= now()
+                 and c.requester_18_verified_at <= now()
+                 and c.likeness_granted_at <= now()
+                 ${scene ? 'and c.scene_id = $3' : ''}
+               limit 1`,
+              scene ? [extra.id, role, scene.id] : [extra.id, role],
+            )
+            if (!cRes.rows[0]) throw new MissingConsent()
+          }
+        }
       } catch (error) {
         if (error instanceof MissingConsent) throw new RenderApiError(403, 'CONSENT_REQUIRED', error.message)
         throw error
@@ -549,6 +598,7 @@ export async function createRenderJob(params: {
           templateSlug: templateSlug ?? null,
           templateDuration: templateDuration ?? null,
           freeTrial: freeTrialUsedNow,
+          ...(hasSecondaryPhotos ? { secondaryPhotoIds } : {}),
         }),
       ],
     )
@@ -564,6 +614,7 @@ export async function createRenderJob(params: {
           renderId,
           templateSlug: templateSlug ?? null,
           templateDuration: templateDuration ?? null,
+          ...(hasSecondaryPhotos ? { secondaryPhotoIds } : {}),
         }),
         priority,
       ],

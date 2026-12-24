@@ -33,6 +33,20 @@ describe('Mode B & cost-routing generation strategy', () => {
     expect(strategy.postPolish).toBe('facefusion_v2')
   })
 
+  it('routes >0.35 yaw without custom LoRA to Mode B Head-Swap v2 fallback', () => {
+    const strategy = selectGenerationStrategy({
+      source: 'scene',
+      kind: 'video',
+      quality: '720p',
+      durationSeconds: 5,
+      maxActorYaw: 0.45,
+    })
+    expect(strategy.mode).toBe('mode_b_lora')
+    expect(strategy.provider).toBe('spicyapi')
+    expect(strategy.model).toBe('spicyapi/head-swap-video-v2/video-edit')
+    expect(strategy.postPolish).toBe('facefusion_v2')
+  })
+
   it('routes Freeform Value, Flagship, Ref-Video, and Seedream 5.5 Still cleanly', () => {
     expect(
       selectGenerationStrategy({ source: 'freeform', kind: 'video', quality: '720p', durationSeconds: 5 }).mode,

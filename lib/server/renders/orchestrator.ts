@@ -1,3 +1,4 @@
+import { selectGenerationStrategy } from '@/lib/providers/mode-b'
 import { sampleBenchmark } from './benchmark'
 import { executeLiveFreeformSpicy, type FreeformRunner } from './freeform'
 import {
@@ -692,8 +693,52 @@ export async function orchestrateRender(params: {
       })
       return { status: 'ready' }
     }
-    const signPhotos = () => Promise.all(
-      photoKeys.map(async key => {
+    const secondaryEventRes = await executor.query<{ data: { secondaryPhotoIds?: string[][] } | null }>(
+      `select data from public.render_events
+       where render_id = $1 and status = 'queued'
+       order by id asc limit 1`,
+      [renderId],
+    )
+    const secondaryPhotoIds = Array.isArray(secondaryEventRes.rows[0]?.data?.secondaryPhotoIds)
+      ? secondaryEventRes.rows[0]!.data!.secondaryPhotoIds!
+      : []
+    const extraSlotKeys: string[][] = await Promise.all(
+      photoKeys.map(async (_primaryKey, slotIdx) => {
+        const extraIds = Array.isArray(secondaryPhotoIds[slotIdx]) ? secondaryPhotoIds[slotIdx] : []
+        if (!extraIds.length) return []
+        const keys: string[] = []
+        for (const extraId of extraIds) {
+          if (provider.name !== 'mock') {
+            const cRes = await executor.query<{ id: string }>(
+              `select c.id from public.consent c
+               where c.photo_id = $1 and c.slot = $2
+                 and c.revoked_at is null and c.purged_at is null
+                 and (c.expires_at is null or c.expires_at > now())
+                 and c.owner_18_verified_at <= now()
+                 and c.requester_18_verified_at <= now()
+                 and c.likeness_granted_at <= now()
+               limit 1`,
+              [extraId, `reference_${slotIdx + 1}`],
+            )
+            if (!cRes.rows[0]) throw new Error('Secondary slot photo lacks active verified adult consent')
+          }
+          const extraRes = await executor.query<{ processed_key: string | null; original_key: string | null }>(
+            `select processed_key, original_key
+             from public.photos
+             where id = $1 and user_id = $2 and status = 'ready' and deleted_at is null and consent_confirmed_at is not null
+             limit 1`,
+            [extraId, render.user_id],
+          )
+          const extraKey = extraRes.rows[0]?.processed_key?.trim() || extraRes.rows[0]?.original_key?.trim()
+          if (extraKey) keys.push(extraKey)
+        }
+        return keys
+      }),
+    )
+    const hasSecondaryPhotos = extraSlotKeys.some(list => list.length > 0)
+
+    const signPhotos = async (): Promise<Array<string | string[]>> => {
+      const signKey = async (key: string) => {
         if (!storage) {
           if (provider.name === 'runpod') throw new Error('Worker storage unavailable')
           return key
@@ -701,8 +746,17 @@ export async function orchestrateRender(params: {
         return (await storage.createPresignedGetUrl({
           bucket: 'uploads', key, expiresIn: PRESIGN_WORKER_TTL_SECONDS,
         })).url
-      }),
-    )
+      }
+      return Promise.all(
+        photoKeys.map(async (primaryKey, i) => {
+          const primaryUrl = await signKey(primaryKey)
+          const extras = extraSlotKeys[i]
+          if (!extras.length) return primaryUrl
+          const extraUrls = await Promise.all(extras.map(signKey))
+          return [primaryUrl, ...extraUrls]
+        }),
+      )
+    }
 
     const hostedSession = params.hosted
       ? await startHostedSession(executor, params.hosted, renderId, references, base.videoKey, base.duration === '8s' ? 8 : 5)
@@ -711,7 +765,22 @@ export async function orchestrateRender(params: {
       ? hostedSession.plan
       : [{ shot: 0, seconds: base.duration === '8s' ? 8 : 5, approvedFrameKey: '' }]
     const multiShot = shotPlans.length > 1
-    const defaults = lockedSwapDefaultsForActors(Math.max(1, photoKeys.length))
+    const defaults = lockedSwapDefaultsForActors(Math.max(1, photoKeys.length), hasSecondaryPhotos ? 2 : 1)
+    const sceneYawProxy =
+      'shot_rules' in base.metadata && base.metadata.shot_rules
+        ? Number(((base.metadata.shot_rules.maxYawDegrees ?? 0) / 90).toFixed(4))
+        : 0
+    const sceneStrategy = selectGenerationStrategy({
+      source: 'scene',
+      kind: 'video',
+      quality: render.quality,
+      durationSeconds: base.duration === '8s' ? 8 : 5,
+      maxActorYaw: sceneYawProxy,
+      heavyOcclusion:
+        'authoring_warnings' in base.metadata && Array.isArray(base.metadata.authoring_warnings)
+          ? base.metadata.authoring_warnings.length > 0
+          : false,
+    })
     const acceptedShots: SwappedShotArtifact[] = []
     let hasEnteredRendering = false
 
@@ -885,6 +954,8 @@ export async function orchestrateRender(params: {
             allowSameStatusProgress: hasEnteredRendering || take > 0 || resumed,
             data: {
               swapDefaults: defaults,
+              strategy: sceneStrategy.mode,
+              strategyModel: sceneStrategy.model,
               shot: shotPlan.shot,
               totalShots: shotPlans.length,
               take,

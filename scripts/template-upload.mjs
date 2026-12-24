@@ -52,6 +52,7 @@ function kindFor(relName) {
   if (relName === 'video.mp4') return 'template_video'
   if (relName === 'metadata.json') return 'template_metadata'
   if (relName === 'poster.jpg') return 'poster'
+  if (relName === 'audio.mp4') return 'template_audio'
   if (relName.startsWith('masks/') && relName.endsWith('.mp4')) return 'template_mask'
   return 'other'
 }
@@ -68,7 +69,7 @@ function discoverContractFiles(rootDir) {
       const dur = durEntry.name
       if (!/^\d+s$/.test(dur)) continue
       const durDir = path.join(slugDir, dur)
-      for (const name of ['video.mp4', 'metadata.json', 'poster.jpg']) {
+      for (const name of ['video.mp4', 'metadata.json', 'poster.jpg', 'audio.mp4']) {
         const p = path.join(durDir, name)
         if (fs.existsSync(p)) {
           found.push({
