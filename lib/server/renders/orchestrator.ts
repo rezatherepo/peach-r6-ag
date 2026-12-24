@@ -27,7 +27,6 @@ import {
   type SwapDuration,
   type SwapProvider,
 } from '@/lib/server/providers/swap'
-import { QUEUES } from '@/lib/server/queue'
 import {
   insertNotification,
   recordAnalyticsEvent,

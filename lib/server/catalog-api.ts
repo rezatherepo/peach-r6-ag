@@ -85,9 +85,17 @@ async function fetchPublishedSceneRows(executor: SqlExecutor): Promise<CatalogSc
     assetMap.set(row.scene_id, entry)
   }
 
+  let catalogMap: ReturnType<typeof loadCatalogMap> | null = null
+  try {
+    catalogMap = loadCatalogMap()
+  } catch {
+    catalogMap = null
+  }
+
   return scenesRes.rows.map(row => {
     const assets = assetMap.get(row.id)
     const refCount = row.reference_count === 3 ? 3 : row.reference_count === 2 ? 2 : 1
+    const tpl = catalogMap ? getMappedTemplateEntry(row.slug, catalogMap) : null
     return {
       id: row.id,
       slug: row.slug,
@@ -105,6 +113,9 @@ async function fetchPublishedSceneRows(executor: SqlExecutor): Promise<CatalogSc
       tint: row.tint && typeof row.tint === 'object' ? row.tint : {},
       posterUrl: buildPublicAssetUrl(assets?.poster),
       previewUrl: buildPublicAssetUrl(assets?.preview_mp4),
+      hasTemplate: Boolean(tpl),
+      availableDurations: tpl?.availableDurations ?? [],
+      defaultDuration: tpl?.defaultDuration ?? null,
     }
   })
 }

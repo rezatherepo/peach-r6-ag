@@ -43,7 +43,7 @@ export default function CreatePage() {
   const params = useParams<{ sceneId: string }>()
   const router = useRouter()
   const fallbackScene = findSceneOrNull(params.sceneId)
-  const { peaches, plan, freeTrialUsed, signedIn, mode, spend, claimFreeTrial, refreshMe } = useUser()
+  const { peaches, plan, planTier, freeTrialUsed, signedIn, mode, spend, claimFreeTrial, refreshMe } = useUser()
   const isLive = mode === 'supabase' && signedIn
   const { setRenders } = useRenders()
   const { markUsed } = usePhotos()
@@ -110,10 +110,11 @@ export default function CreatePage() {
     if (!isLive || !scene) return
     let cancelled = false
     const run = async () => {
+      const durationSeconds = selectedDuration === '8s' ? 8 : 5
       const res = await fetch('/api/quote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'scene', sceneId: scene.slug, quality }),
+        body: JSON.stringify({ source: 'scene', sceneId: scene.slug, quality, durationSeconds }),
       })
       if (!res.ok || cancelled) return
       const data = (await res.json()) as QuoteData
@@ -123,7 +124,7 @@ export default function CreatePage() {
     return () => {
       cancelled = true
     }
-  }, [isLive, scene, quality])
+  }, [isLive, scene, quality, selectedDuration])
 
   // Reset idempotency key when user changes render inputs (never during submit)
   useEffect(() => {
@@ -257,8 +258,11 @@ export default function CreatePage() {
             <h1 className="mt-2 text-3xl font-semibold tracking-[-.05em]">Create “{scene.title}”</h1>
             <p className="mt-2 text-sm text-muted-foreground">{scene.tagline}</p>
             {templateMissing && (
-              <div role="alert" className="mt-4 rounded-2xl border border-warning bg-card p-4 text-xs text-foreground">
-                This scene does not have a rendered Beta template yet (`409 TEMPLATE_UNAVAILABLE`). Pick <strong>Soft focus</strong> (Solo), <strong>Somewhere together</strong> (Duo), or <strong>Holiday at home</strong> (Trio).
+              <div role="alert" className="mt-4 rounded-2xl border border-warning bg-card p-4 text-xs leading-5 text-foreground">
+                This scene does not have a rendered Beta template yet. Pick{' '}
+                <Link href="/create/soft-focus" className="font-semibold underline">Soft focus</Link> (Solo),{' '}
+                <Link href="/create/somewhere-together" className="font-semibold underline">Somewhere together</Link> (Duo), or{' '}
+                <Link href="/create/holiday-at-home" className="font-semibold underline">Holiday at home</Link> (Trio).
               </div>
             )}
             <div className="mt-6 flex items-start gap-3 rounded-2xl border border-border bg-muted p-4">
@@ -327,7 +331,7 @@ export default function CreatePage() {
               <h2 className="font-semibold">Video quality</h2>
               <div className="mt-4 grid grid-cols-2 gap-3">
                 {(['720p', '1080p'] as const).map(option => {
-                  const isLocked = option === '1080p' && plan === 'Starter'
+                  const isLocked = option === '1080p' && (isLive ? (planTier === 'free' || planTier === 'starter') : plan === 'Starter')
                   return (
                     <button
                       key={option}
@@ -393,6 +397,7 @@ export default function CreatePage() {
                 </p>
               )}
               <button
+                type="button"
                 disabled={!canGenerate}
                 onClick={() => void generate()}
                 className="mt-5 min-h-11 w-full rounded-full bg-primary px-5 py-3.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
@@ -419,7 +424,7 @@ export default function CreatePage() {
         </div>
       </div>
       {toast && (
-        <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-sm text-background">
+        <div role="status" aria-live="polite" className="fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-sm text-background">
           {toast} · <Link href="/peaches" className="inline-flex min-h-11 items-center underline">Peaches</Link>
         </div>
       )}

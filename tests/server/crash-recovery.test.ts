@@ -512,7 +512,7 @@ describe('Gap #7 crash recovery (outbox leasing, provider reconciliation, swap r
     await executor.transaction(tx => bindFaces(tx, r2.renderId))
     await db.query(`update public.renders set status = 'failed', stage = 'failed' where id = $1`, [r2.renderId])
     const key2 = JSON.stringify([r2.renderId, 'swap', 0, 0])
-    const startedAt = new Date('2026-12-24T02:00:00.000Z')
+    const startedAt = new Date()
     await insertPendingCall(db, { key: key2, renderId: r2.renderId, provider: 'runpod', externalId: null, startedAt })
 
     const noopPoll = vi.fn()
@@ -650,7 +650,7 @@ describe('Gap #7 crash recovery (outbox leasing, provider reconciliation, swap r
   })
 
   it('10) reconciles pending calls during runRenderReaper, refunds stale renders, and survives poll errors', async () => {
-    const now = new Date('2026-12-24T04:00:00.000Z')
+    const now = new Date(Date.now() + 2 * 3600_000)
     const staleAt = new Date(now.getTime() - 3600_000).toISOString()
     // Ensure renders from prior tests are terminal before testing reaper count
     await db.query(`update public.renders set status = 'ready', stage = 'ready', progress = 100 where status in ('queued','preprocessing','rendering','postprocessing','moderating')`)

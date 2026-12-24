@@ -183,6 +183,9 @@ describe('Phase 5 pure scenes query helper + catalog/flags/events API routes', (
       related: CatalogSceneItem[]
     }
     expect(detailJson.scene.slug).toBe('soft-focus')
+    expect(detailJson.scene.hasTemplate).toBe(true)
+    expect(detailJson.scene.defaultDuration).toBe('5s')
+    expect(detailJson.scene.availableDurations).toEqual(['5s'])
     expect(detailJson.activeVersion).toMatchObject({ capability: 'scene_video', workflowKey: 'wan22_remix_v3_scene_video' })
     expect(detailJson.pricing).toEqual({ base720p: 200, base1080p: 400, cleanUnlock: 200 })
     expect(detailJson.related).toHaveLength(4)

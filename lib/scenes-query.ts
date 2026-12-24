@@ -15,6 +15,9 @@ export type CatalogSceneItem = {
   tint: { from?: string; to?: string; accent?: string }
   posterUrl: string | null
   previewUrl: string | null
+  hasTemplate?: boolean
+  availableDurations?: Array<'5s' | '8s'>
+  defaultDuration?: '5s' | '8s' | null
 }
 
 export type SceneListFilter = {
