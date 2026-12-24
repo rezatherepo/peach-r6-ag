@@ -9,5 +9,12 @@ export async function GET() {
 
   const executor = createPostgresExecutor()
   const data = await listFeatureFlags(executor)
-  return NextResponse.json(data, { headers: { 'Cache-Control': 'public, max-age=30' } })
+  const flags = {
+    ...data.flags,
+    freeformLive: process.env.PEACH_ENABLE_FREEFORM_LIVE === 'true',
+  }
+  return NextResponse.json(
+    { ...data, flags },
+    { headers: { 'Cache-Control': 'no-store' } },
+  )
 }

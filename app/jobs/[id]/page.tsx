@@ -322,9 +322,23 @@ export default function JobPage() {
           <div className="grid items-start gap-8 lg:grid-cols-[1.1fr_.9fr]">
             <div>
               {displayKind === 'photo' ? (
-                <div className="relative aspect-video overflow-hidden rounded-3xl bg-gradient-to-br from-accent via-secondary to-muted">
-                  <span className="absolute left-4 top-4 rounded-full bg-background/90 px-3 py-1.5 text-xs">Still</span>
-                </div>
+                playbackUrl ? (
+                  <div className="relative overflow-hidden rounded-3xl bg-black">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={playbackUrl}
+                      alt={displayPrompt || `${displayTitle} still render`}
+                      width={1080}
+                      height={1920}
+                      className="aspect-[9/16] max-h-[640px] w-full object-contain"
+                    />
+                    <span className="absolute left-4 top-4 rounded-full bg-black/70 px-3 py-1.5 text-xs text-white">Still</span>
+                  </div>
+                ) : (
+                  <div className="relative aspect-video overflow-hidden rounded-3xl bg-gradient-to-br from-accent via-secondary to-muted">
+                    <span className="absolute left-4 top-4 rounded-full bg-background/90 px-3 py-1.5 text-xs">Still</span>
+                  </div>
+                )
               ) : playbackUrl ? (
                 <div className="relative overflow-hidden rounded-3xl bg-black">
                   <video src={playbackUrl} controls playsInline className="aspect-[9/16] max-h-[640px] w-full object-contain" />

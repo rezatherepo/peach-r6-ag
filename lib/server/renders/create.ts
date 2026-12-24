@@ -230,8 +230,10 @@ export async function createRenderJob(params: {
       )
     }
   } else {
-    // Freeform live mode is not yet enabled when targeting RunPod (avoids 403 CONSENT_REQUIRED or silent template fallback).
+    // Freeform live mode is gated by PEACH_ENABLE_FREEFORM_LIVE=true when targeting live RunPod.
+    const freeformLiveEnabled = process.env.PEACH_ENABLE_FREEFORM_LIVE === 'true'
     if (
+      !freeformLiveEnabled &&
       input.source !== 'photo' &&
       process.env.PIPELINE_MOCK !== 'true' &&
       Boolean(process.env.RUNPOD_ENDPOINT_ID?.trim())
@@ -246,6 +248,12 @@ export async function createRenderJob(params: {
     // Freeform or Photo mode
     if (!input.prompt || input.prompt.trim().length < 1 || input.prompt.length > 500) {
       throw new RenderApiError(400, 'INVALID_PROMPT', 'Prompt must be between 1 and 500 characters.')
+    }
+    if (input.referenceVideoKey) {
+      const cleanedRefKey = input.referenceVideoKey.trim()
+      if (/[:?#]|\.\./.test(cleanedRefKey) || (cleanedRefKey.startsWith('u/') && !cleanedRefKey.startsWith(`u/${userId}/ref/`))) {
+        throw new RenderApiError(403, 'FORBIDDEN_REF_VIDEO', 'Reference video does not belong to your upload session.')
+      }
     }
     if (input.referenceVideoDurationSeconds !== undefined && input.referenceVideoDurationSeconds > 5) {
       throw new RenderApiError(422, 'REF_VIDEO_TOO_LONG', 'Reference video must be 5 seconds or shorter.')
@@ -513,7 +521,11 @@ export async function createRenderJob(params: {
       await tx.query('update public.photos set used_in = used_in + 1 where id = $1', [p.id])
     }
 
-    if (process.env.PIPELINE_MOCK !== 'true' && (process.env.RUNPOD_ENDPOINT_ID || process.env.NODE_ENV === 'production')) {
+    if (
+      process.env.PIPELINE_MOCK !== 'true' &&
+      (process.env.RUNPOD_ENDPOINT_ID || process.env.NODE_ENV === 'production') &&
+      (input.source === 'scene' || loadedPhotos.length > 0)
+    ) {
       try {
         await bindFaces(tx, renderId)
       } catch (error) {

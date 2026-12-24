@@ -70,9 +70,22 @@ type RawOutputRow = {
 }
 
 function deliveryKey(renderId: string, kind: string, key: string) {
-  const name = kind === 'preview_480' ? 'preview_480.mp4' : kind === 'preview_720' ? 'preview_720.mp4' :
-    kind === 'clean_1080' ? 'clean_1080.mp4' : kind === 'poster' ? 'poster.jpg' : null
-  return name && ['', 'take-1/', 'take-2/'].some(prefix => key === 'renders/' + renderId + '/' + prefix + name)
+  const names =
+    kind === 'preview_480'
+      ? ['preview_480.mp4']
+      : kind === 'preview_720'
+        ? ['preview_720.mp4', 'preview_720.jpg']
+        : kind === 'clean_1080'
+          ? ['clean_1080.mp4', 'clean_1080.jpg']
+          : kind === 'poster'
+            ? ['poster.jpg']
+            : null
+  return Boolean(
+    names &&
+      ['', 'take-1/', 'take-2/'].some(prefix =>
+        names.some(name => key === 'renders/' + renderId + '/' + prefix + name),
+      ),
+  )
 }
 
 function toIso(v: string | Date | null | undefined): string | null {
@@ -82,6 +95,13 @@ function toIso(v: string | Date | null | undefined): string | null {
 
 async function authorizeDelivery(db: SqlQueryClient, row: RawRenderRow, now?: Date) {
   if (row.provider === 'mock') return
+  if (row.source !== 'scene') {
+    const inputs = await db.query<{ cnt: string | number }>(
+      'select count(*)::int as cnt from public.render_inputs where render_id = $1',
+      [row.id],
+    )
+    if (Number(inputs.rows[0]?.cnt ?? 0) === 0) return
+  }
   try {
     await requireFaces(db, row.id, undefined, now)
   } catch (err) {

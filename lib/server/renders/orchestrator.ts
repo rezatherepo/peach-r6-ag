@@ -1,4 +1,5 @@
 import { sampleBenchmark } from './benchmark'
+import { executeLiveFreeformSpicy, type FreeformRunner } from './freeform'
 import {
   assembleSwappedShots,
   startHostedSession,
@@ -271,12 +272,13 @@ async function finalizeRenderSuccess(params: {
   const rRes = await executor.query<{
     id: string
     user_id: string
+    kind: 'video' | 'photo'
     peaches_cost: number
     duration_seconds: number | null
     status: RenderStatus
     scene_title: string | null
   }>(
-    `select r.id, r.user_id, r.peaches_cost, r.duration_seconds, r.status, s.title as scene_title
+    `select r.id, r.user_id, r.kind, r.peaches_cost, r.duration_seconds, r.status, s.title as scene_title
      from public.renders r
      left join public.scenes s on s.id = r.scene_id
      where r.id = $1
@@ -288,7 +290,8 @@ async function finalizeRenderSuccess(params: {
   if (render.status === 'ready') return { finalStatus: 'ready' }
 
   if (!completeOutputs(outputs)) throw new Error('Missing render outputs')
-  const durMs = render.duration_seconds ? Number(render.duration_seconds) * 1000 : null
+  const isStill = render.kind === 'photo'
+  const durMs = isStill ? null : render.duration_seconds ? Number(render.duration_seconds) * 1000 : null
 
   const delivered = await executor.transaction(async tx => {
     const locked = await tx.query<{ status: RenderStatus }>(
@@ -319,8 +322,8 @@ async function finalizeRenderSuccess(params: {
         width: 720,
         height: 1280,
         bytes: outputs.bytes?.preview720 ?? null,
-        watermarked: true,
-        codec: 'h264',
+        watermarked: !isStill,
+        codec: isStill ? 'jpeg' : 'h264',
       },
       {
         kind: 'clean_1080',
@@ -329,7 +332,7 @@ async function finalizeRenderSuccess(params: {
         height: 1920,
         bytes: outputs.bytes?.clean1080 ?? null,
         watermarked: false,
-        codec: 'h264',
+        codec: isStill ? 'jpeg' : 'h264',
       },
     ]
     if (outputs.posterKey) {
@@ -501,6 +504,7 @@ export async function orchestrateRender(params: {
   executor: SqlExecutor
   renderId: string
   hosted?: HostedGeneration
+  freeform?: FreeformRunner
   review?: Review
   provider?: SwapProvider
   r2?: Pick<R2Storage, 'createPresignedGetUrl' | 'createPresignedPutUrl' | 'getBuffer' | 'head'> &
@@ -518,15 +522,19 @@ export async function orchestrateRender(params: {
   const rRes = await executor.query<{
     id: string
     user_id: string
+    kind: 'video' | 'photo'
     source: string
     quality: '480p' | '720p' | '1080p'
     status: RenderStatus
+    prompt: string | null
+    reference_video_key: string | null
     duration_seconds: number | null
     idempotency_key: string | null
     attempt_count: number
     scene_slug: string | null
   }>(
-    `select r.id, r.user_id, r.idempotency_key, r.attempt_count, r.source, r.quality, r.status, r.duration_seconds, s.slug as scene_slug
+    `select r.id, r.user_id, r.kind, r.idempotency_key, r.attempt_count, r.source, r.quality, r.status,
+            r.prompt, r.reference_video_key, r.duration_seconds, s.slug as scene_slug
      from public.renders r
      left join public.scenes s on s.id = r.scene_id
      where r.id = $1
@@ -607,14 +615,83 @@ export async function orchestrateRender(params: {
       if (row.role !== `reference_${index + 1}` || !key) throw new Error('Invalid ordered photo slot')
       return key
     })
-    if ((params.hosted || provider.name !== 'mock') && !params.review) throw Error('Calibrated QA unavailable')
+    if ((params.hosted || provider.name !== 'mock') && render.source === 'scene' && !params.review) {
+      throw Error('Calibrated QA unavailable')
+    }
     const references = inRes.rows.map(row => row.photo_id)
-    if (provider.name !== 'mock') await requireFaces(executor, renderId, references)
-    if (!params.hosted && provider.name !== 'mock' && (!('shot_rules' in base.metadata) || !base.metadata.shot_rules)) {
+    if (provider.name !== 'mock' && (render.source === 'scene' || references.length > 0)) {
+      await requireFaces(executor, renderId, references)
+    }
+    if (!params.hosted && render.source === 'scene' && provider.name !== 'mock' && (!('shot_rules' in base.metadata) || !base.metadata.shot_rules)) {
       throw Error('Template shot review required')
     }
     const canSign = Boolean(params.r2 || isR2Configured())
     const storage = canSign ? (params.r2 ?? getR2Storage()) : null
+
+    if (provider.name !== 'mock' && render.source !== 'scene') {
+      if (!params.freeform && process.env.PEACH_ENABLE_FREEFORM_LIVE !== 'true') {
+        throw Error('Freeform live generation is disabled')
+      }
+      await executor.transaction(tx =>
+        transitionRenderInTx(tx, {
+          renderId,
+          to: 'rendering',
+          stage: 'rendering',
+          progress: 25,
+          message: render.kind === 'photo' ? 'Generating custom portrait still' : 'Generating custom video scene',
+          provider: 'spicyapi',
+        }),
+      )
+      const runner = params.freeform ?? executeLiveFreeformSpicy
+      const freeformStorage = storage && typeof storage.putBuffer === 'function'
+        ? (storage as Pick<R2Storage, 'createPresignedGetUrl' | 'getBuffer' | 'putBuffer'>)
+        : null
+      const out = await runner({
+        executor,
+        storage: freeformStorage,
+        attemptCount: render.attempt_count,
+        input: {
+          renderId,
+          source: render.source === 'photo' ? 'photo' : 'freeform',
+          kind: render.kind === 'photo' ? 'photo' : 'video',
+          quality: render.quality,
+          durationSeconds: render.duration_seconds ?? 8,
+          prompt: render.prompt ?? '',
+          assetKey: photoKeys[0] ?? null,
+          referenceVideoKey: render.reference_video_key ?? null,
+        },
+      })
+      await executor.transaction(tx =>
+        transitionRenderInTx(tx, {
+          renderId,
+          to: 'postprocessing',
+          stage: 'postprocessing',
+          progress: 86,
+          message: 'Finalizing custom output masters',
+        }),
+      )
+      await executor.transaction(tx =>
+        transitionRenderInTx(tx, {
+          renderId,
+          to: 'moderating',
+          stage: 'moderating',
+          progress: 95,
+          message: 'Running safety checks',
+        }),
+      )
+      await finalizeRenderSuccess({
+        executor,
+        renderId,
+        benchmark: false,
+        checkConsent: references.length > 0,
+        references,
+        provider: out.provider,
+        callKey: out.callKey,
+        outputs: out,
+        costUsd: out.costUsd,
+      })
+      return { status: 'ready' }
+    }
     const signPhotos = () => Promise.all(
       photoKeys.map(async key => {
         if (!storage) {
