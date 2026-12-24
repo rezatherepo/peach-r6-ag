@@ -388,6 +388,11 @@ export default function PeachesPage() {
             <div>
               <h2 className="text-2xl font-semibold">Choose your plan</h2>
               <p className="mt-1 text-sm text-muted-foreground">Every plan includes private, personal renders.</p>
+              {isSupabase && !capabilities.checkoutEnabled && (
+                <p role="note" className="mt-2 text-xs font-medium text-muted-foreground">
+                  {SUPABASE_CHECKOUT_DISABLED_MESSAGE}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -427,7 +432,8 @@ export default function PeachesPage() {
                     ))}
                   </ul>
                   <button
-                    disabled={isCurrentPlan}
+                    type="button"
+                    disabled={isCurrentPlan || (isSupabase && !capabilities.checkoutEnabled)}
                     onClick={() => {
                       track('upgrade_clicked', { plan: p.name })
                       setLiveOrder(null)
@@ -435,9 +441,13 @@ export default function PeachesPage() {
                       setCheckout({ sku: p.sku, item: p.name, price: p.price * (annual ? 9.6 : 1), isPlan: true })
                       setCopied(false)
                     }}
-                    className="min-h-11 w-full rounded-full border border-border py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                    className="min-h-11 w-full rounded-full border border-border py-2.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {isCurrentPlan ? 'Current plan' : `Switch to ${p.name}`}
+                    {isCurrentPlan
+                      ? 'Current plan'
+                      : isSupabase && !capabilities.checkoutEnabled
+                        ? 'Checkout coming soon'
+                        : `Switch to ${p.name}`}
                   </button>
                 </article>
               )
@@ -446,11 +456,20 @@ export default function PeachesPage() {
         </div>
 
         <div className="mt-12">
-          <h2 className="text-2xl font-semibold">Top up your balance</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-2xl font-semibold">Top up your balance</h2>
+            {isSupabase && !capabilities.checkoutEnabled && (
+              <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                Checkout coming soon
+              </span>
+            )}
+          </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {packs.map(p => (
               <button
                 key={p.sku}
+                type="button"
+                disabled={isSupabase && !capabilities.checkoutEnabled}
                 onClick={() => {
                   setLiveOrder(null)
                   setCheckoutError('')
@@ -463,10 +482,12 @@ export default function PeachesPage() {
                   })
                   setCopied(false)
                 }}
-                className="rounded-2xl border border-border bg-card p-5 text-left hover:border-primary"
+                className="rounded-2xl border border-border bg-card p-5 text-left hover:border-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <strong className="text-xl tabular-nums">{p.n.toLocaleString()} Peaches</strong>
-                <span className="mt-1 block text-sm text-muted-foreground tabular-nums">${p.p.toFixed(2)}</span>
+                <span className="mt-1 block text-sm text-muted-foreground tabular-nums">
+                  {isSupabase && !capabilities.checkoutEnabled ? 'Checkout coming soon' : `$${p.p.toFixed(2)}`}
+                </span>
               </button>
             ))}
           </div>

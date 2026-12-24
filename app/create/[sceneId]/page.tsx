@@ -50,7 +50,7 @@ export default function CreatePage() {
 
   const [liveScene, setLiveScene] = useState<typeof fallbackScene | null>(null)
   const [liveTemplate, setLiveTemplate] = useState<TemplateInfo | null>(null)
-  const [liveLoaded, setLiveLoaded] = useState(!isLive)
+  const [loadedSceneSlug, setLoadedSceneSlug] = useState<string | null>(null)
   const [liveQuote, setLiveQuote] = useState<QuoteData | null>(null)
   const [selectedDuration, setSelectedDuration] = useState<'5s' | '8s'>('5s')
   const [quality, setQuality] = useState<Quality>('720p')
@@ -82,7 +82,7 @@ export default function CreatePage() {
       try {
         const res = await fetch(`/api/scenes/${encodeURIComponent(params.sceneId)}`, { cache: 'no-store' })
         if (!res.ok) {
-          if (!cancelled) setLiveLoaded(true)
+          if (!cancelled) setLoadedSceneSlug(params.sceneId)
           return
         }
         const data = (await res.json()) as {
@@ -96,7 +96,7 @@ export default function CreatePage() {
           setSelectedDuration(data.template.defaultDuration)
         }
       } finally {
-        if (!cancelled) setLiveLoaded(true)
+        if (!cancelled) setLoadedSceneSlug(params.sceneId)
       }
     }
     void run()
@@ -141,6 +141,7 @@ export default function CreatePage() {
     )
   }
 
+  const liveLoaded = !isLive || loadedSceneSlug === params.sceneId
   const templateMissing = isLive && liveLoaded && !liveTemplate
   const locked = isLive
     ? Boolean(liveQuote?.locked)

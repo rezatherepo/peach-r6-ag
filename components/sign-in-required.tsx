@@ -4,9 +4,22 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { LockKeyhole } from 'lucide-react'
 import { Footer, Navbar } from '@/components/peach-ui'
+import { useUser } from '@/lib/user-context'
 
 export function SignInRequired({ title, note }: { title: string; note: string }) {
   const pathname = usePathname()
+  const { hydrated } = useUser()
+  if (!hydrated) {
+    return (
+      <main className="min-h-screen bg-background">
+        <Navbar />
+        <section className="mx-auto grid min-h-[60vh] max-w-xl place-items-center px-5 py-28 text-center">
+          <p className="text-sm text-muted-foreground">Loading your studio…</p>
+        </section>
+        <Footer />
+      </main>
+    )
+  }
   return (
     <main className="min-h-screen bg-background">
       <Navbar />
